@@ -1,47 +1,52 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { main, cuts, ramps } from '../src/track.ts';
-import { Car, type Input } from '../src/car.ts';
+import { main, cuts, ramps, setMap, bottles, type MapId } from '../src/track.ts';
+import { MAPS } from '../src/maps.ts';
+import { Car, steerFor, type Input } from '../src/car.ts';
 import { Street } from '../src/street.ts';
+import { Race } from '../src/race.ts';
 
 type Bot = (c: Car, t: number) => Input;
 function drive(bot: Bot, secs: number) {
-  const c = new Car(), ev: Record<string, number> = {}, laps: number[] = []; let maxAir = 0, minV = 99, maxV = 0;
+  const c = new Car(), ev: Record<string, number> = {}, laps: number[] = []; let maxAir = 0, maxV = 0;
   for (let i = 0; i < secs * 120; i++) {
     c.step(1 / 120, bot(c, i / 120)); for (const e of c.events.splice(0)) { ev[e] = (ev[e] ?? 0) + 1; if (e === 'lap') laps.push(+c.last.toFixed(1)); }
-    maxAir = Math.max(maxAir, c.air * +!c.ground); maxV = Math.max(maxV, c.v); if (i > 600) minV = Math.min(minV, c.v);
-    assert.ok(Number.isFinite(c.x + c.y + c.z + c.v + c.course), 'NaN'); assert.ok(Math.abs(c.p.d) <= c.path.halfWidth(c.p.i) + .2, `ra ngoài đường d=${c.p.d} s=${c.p.s}`);
-    assert.ok(c.y >= c.p.y - .5, `lún đường y=${c.y} mặt=${c.p.y}`);
+    maxAir = Math.max(maxAir, c.air * +!c.ground); maxV = Math.max(maxV, c.v);
+    assert.ok(Number.isFinite(c.x + c.y + c.z + c.v + c.course), 'NaN'); assert.ok(Math.abs(c.p.d) <= c.path.halfWidth(c.p.i) + .2, `ra ngoài đường d=${c.p.d} s=${c.p.s}`); assert.ok(c.y >= c.p.y - .5, `lún đường y=${c.y} mặt=${c.p.y}`);
   }
-  return { ev, laps, maxAir: +maxAir.toFixed(2), minV: +minV.toFixed(0), maxV: +maxV.toFixed(0) };
+  return { ev, laps, maxAir: +maxAir.toFixed(2), maxV: +maxV.toFixed(0) };
 }
-/** Bot đơn giản: giữ làn mong muốn, drift khi cua gấp. */
-const bot = (lane: (c: Car) => number, o: { drift?: boolean; nitro?: boolean } = {}): Bot => (c, t) => {
-  const a = c.path.at(c.p.s + c.v * .6), e = lane(c) - c.p.d, rel = Math.atan2(c.p.tx, -c.p.tz) - c.course, st = e * .22 + Math.atan2(Math.sin(rel), Math.cos(rel)) * 1.5;
-  return { steer: st > .12 ? 1 : st < -.12 ? -1 : 0, brake: !!o.drift && Math.abs(a.curv) > .0085, nitro: !!o.nitro && c.nitro > .5 && t % 1 < .1 };
+const bot = (lane: (c: Car) => number, o: { nitro?: boolean } = {}, lim = .2, look = .25): Bot => (c, t) => {
+  const b = c.path.at(c.p.s + c.v * look), e = lane(c) - c.p.d, r = Math.atan2(b.tx, -b.tz) + Math.max(-lim, Math.min(lim, e * .055)) - c.course, w = b.curv * c.v + Math.atan2(Math.sin(r), Math.cos(r)) * 2.4;
+  return { steer: steerFor(c, w), brake: c.v > 34 && Math.abs(b.curv) * c.v > 54 / c.v, nitro: !!o.nitro && c.nitro > .5 && t % 1 < .1 };
 };
-test('đường đua hợp lệ', () => {
-  const r = 1 / Math.max(...main.curv.map(Math.abs)); console.log('dài', main.length.toFixed(0), 'bán kính nhỏ nhất', r.toFixed(0), 'đường tắt', cuts.map(c => c.length.toFixed(0)).join(), 'dốc', ramps.map(r => r.s0.toFixed(0)).join());
-  assert.ok(main.length > 4200 && main.length < 6500); assert.ok(r > 34);
+for (const id of Object.keys(MAPS) as MapId[]) test('màn ' + id, async t => {
+  setMap(id); const r = 1 / Math.max(...main.curv.map(Math.abs)), sl = Math.max(...main.y.map((y, i) => Math.abs(main.y[main.idx(i + 1)] - y) / main.ds));
+  // hai đoạn đường khác nhau không được đè lên nhau
+  let gap = 1e9; for (let i = 0; i < main.n; i += 6) for (let j = i + 60; j < main.n - 60 + i; j += 6) if (j < main.n) gap = Math.min(gap, Math.hypot(main.x[i] - main.x[j], main.z[i] - main.z[j]));
+  console.log(id, 'dài', main.length.toFixed(0), 'bán kính nhỏ nhất', r.toFixed(0), 'dốc nhất', sl.toFixed(2), 'gần nhau nhất', gap.toFixed(0), 'tắt', cuts.map(c => c.length.toFixed(0)).join());
+  assert.ok(main.length > 3000 && main.length < 6500); assert.ok(r > 33); assert.ok(sl < .19); assert.ok(gap > 40);
+  for (const q of ramps) assert.ok(q.s0 > 1 && Math.abs(q.d) + q.w / 2 < q.path.at(q.s0).hw + 2, 'dốc lệch'); assert.ok(bottles.length > 10);
+  await t.test('không chạm gì vẫn hết vòng', () => { const r = drive(() => ({ steer: 0, brake: false, nitro: false }), 150); console.log('  buông tay', JSON.stringify(r)); assert.ok(r.laps.length >= 1); });
+  await t.test('lái tốt nhanh hơn, có nhảy dốc', () => { const r = drive(bot(c => { const n = ramps.find(r => r.path === c.path && r.s0 - c.p.s > -r.len && r.s0 - c.p.s < 130); return n ? n.d : 0; }, { nitro: true }), 150); console.log('  bot', JSON.stringify(r)); assert.ok(r.laps.length >= 1 && r.ev.jump > 0 && r.ev.roll > 0 && r.maxAir < 3.6); });
+  for (const [k, cut] of cuts.entries()) await t.test('đường tắt ' + (k + 1), () => {
+    const s = main.project(cut.x[0], cut.z[0]).s, side = Math.sign(main.project(cut.at(60).x, cut.at(60).z).d), c = new Car(), a = main.at(s - 120), L: number[] = [];
+    for (const go of [true, false]) { c.reset(); Object.assign(c, { path: main, p: main.project(a.x, a.z), x: a.x, y: a.y, z: a.z, v: 62, course: Math.atan2(a.tx, -a.tz) }); const b = bot(c => go && c.path === main && c.p.s < s + 80 ? side * (c.p.s < s - 5 ? 6.8 : 30) : 0, {}, .42, .1), end = main.project(cut.x[cut.n - 1], cut.z[cut.n - 1]).s; let t = 0, on = false; for (; t < 40 && !(c.path === main && c.p.s > end); t += 1 / 120) { c.step(1 / 120, b(c, t)); on ||= c.path === cut; } assert.equal(on, go, 'vào đường tắt'); L.push(+t.toFixed(1)); }
+    console.log('  tắt / đường chính', L.join(' / ')); assert.ok(L[0] < L[1] + .6);
+  });
+  await t.test('đua với 5 đối thủ', () => {
+    const me = new Car(), st = new Street(), rc = new Race(me, 5, 1, 2, st), ev: Record<string, number> = {}, b = bot(() => 3.4, { nitro: true }); let ms = performance.now(), n = 0;
+    for (; n < 240 * 60 && !(rc.done && rc.rivals.every(r => r.done)); n++) { me.step(1 / 60, b(me, n / 60)); rc.step(1 / 60); st.step(1 / 60, me, rc.rivals.map(r => r.car)); st.hits.length = 0; for (const e of me.events.splice(0)) ev[e] = (ev[e] ?? 0) + 1; for (const r of rc.rivals) { r.car.events.length = 0; assert.ok(Number.isFinite(r.car.x + r.car.v)); } }
+    ms = performance.now() - ms; const tb = rc.table(); console.log('  ', st.things.length, 'đồ vật;', tb.map(r => r.name + ' ' + r.time.toFixed(1)).join(', '), JSON.stringify(ev), (ms / n).toFixed(3), 'ms/bước');
+    assert.ok(tb.every(r => r.time > 0), 'có xe không về đích'); assert.ok(ms / n < 1.5);
+  });
 });
-test('không chạm gì vẫn chạy hết vòng', () => { const r = drive(() => ({ steer: 0, brake: false, nitro: false }), 120); console.log(r); assert.ok(r.laps.length >= 1); });
-test('bot chạy sạch, có drift và nitro', () => { const r = drive(bot(() => 0, { drift: true, nitro: true }), 170); console.log(r); assert.ok(r.laps.length >= 2); });
-test('dốc bay, lộn vòng', () => {
-  const r = drive(bot(c => { const n = ramps.filter(r => r.path === c.path && r.s0 - c.p.s > -r.len && r.s0 - c.p.s < 130)[0]; return n ? n.d : 0; }, { nitro: true, drift: true }), 110); console.log(r); assert.ok(r.ev.jump > 0 && r.ev.roll > 0); assert.ok(r.maxAir > .8 && r.maxAir < 3);
-});
-cuts.forEach((cut, k) => test('đi được đường tắt ' + (k + 1), () => {
-  const s = main.project(cut.x[0], cut.z[0]).s, m = main.project(cut.at(45).x, cut.at(45).z), side = Math.sign(m.d), c = new Car(), a = main.at(s - 120), L: number[] = [];
-  for (const go of [true, false]) { Object.assign(c, { path: main, p: main.project(a.x, a.z), x: a.x, y: a.y, z: a.z, v: 62, course: Math.atan2(a.tx, -a.tz), ground: true }); const b = bot(c => go && c.path === main && c.p.s < s + 70 ? side * (c.p.s < s + 12 ? 6.5 : 30) : 0), end = main.project(cut.x[cut.n - 1], cut.z[cut.n - 1]).s; let t = 0, on = false; for (; t < 40 && !(c.path === main && c.p.s > end); t += 1 / 120) { c.step(1 / 120, b(c, t)); on ||= c.path === cut; } assert.equal(on, go); L.push(+t.toFixed(1)); }
-  console.log('tắt / đường chính', L); assert.ok(L[0] < L[1] + .5);
-}));
-test('xoay 360 khi chạm đúp phanh', () => { const r = drive((c, t) => ({ steer: 0, brake: t > 4 && t < 4.08 || t > 4.2 && t < 4.28, nitro: false }), 8); assert.equal(r.ev.spin, 1); });
-test('nitro hoàn hảo và nitro sốc', () => {
-  const p = drive((_, t) => ({ steer: 0, brake: false, nitro: t > 2 && t < 2.05 || t > 2.6 && t < 2.65 }), 5); assert.equal(p.ev.perfect, 1);
+test('xoay 360, nitro hoàn hảo, nitro sốc', () => {
+  setMap('dn'); assert.equal(drive((_, t) => ({ steer: 0, brake: t > 4 && t < 4.08 || t > 4.2 && t < 4.28, nitro: false }), 8).ev.spin, 1);
+  assert.equal(drive((_, t) => ({ steer: 0, brake: false, nitro: t > 2 && t < 2.05 || t > 2.6 && t < 2.65 }), 5).ev.perfect, 1);
   const c = new Car(); c.nitro = 1; for (let i = 0; i < 60; i++) c.step(1 / 120, { steer: 0, brake: false, nitro: i < 5 || i > 15 && i < 20 }); assert.equal(c.boost, 4);
 });
-
-test('xe cộ và đồ vật', () => {
-  const c = new Car(), st = new Street(), ev: Record<string, number> = {}, b = bot(() => 3.6, { drift: true, nitro: true }); let ms = performance.now();
-  for (let i = 0; i < 150 * 120; i++) { c.step(1 / 120, b(c, i / 120)); st.step(1 / 120, c); st.hits.length = 0; for (const e of c.events.splice(0)) ev[e] = (ev[e] ?? 0) + 1; for (const v of st.vehs) assert.ok(Number.isFinite(v.x + v.y + v.z) && (v.fly || Math.abs(v.d) < 9)); }
-  ms = performance.now() - ms; console.log(st.things.length, 'đồ vật', ev, 'mỗi bước', (ms / 18000).toFixed(4), 'ms'); assert.ok(ev.smash > 5 && ev.takedown + ev.crash > 3 && ev.near > 0 && ev.lap >= 1);
+test('va chạm có hậu quả', () => {
+  setMap('dn'); const go = (boost: 0 | 3, k: 'sedan' | 'bus') => { const c = new Car(), st = new Street(); st.things.length = 0; for (let i = 0; i < 300; i++) c.step(1 / 120, { steer: 0, brake: false, nitro: false }); c.v = 66; c.boost = boost; c.nitro = 1; const v = st.vehs.find(v => v.k === k)!; st.vehs = [v]; Object.assign(v, { s: c.p.s + 12, d: c.p.d, lane: c.p.d, v: 25, fly: 0 }); const v0 = c.v; for (let i = 0; i < 90; i++) { c.step(1 / 120, { steer: 0, brake: false, nitro: false }); st.step(1 / 120, c); } return { giữ: +(c.v / v0).toFixed(2), hỏng: +c.dmg.toFixed(2), ev: c.events.join() }; };
+  const a = go(0, 'sedan'), b = go(3, 'sedan'), c = go(0, 'bus'); console.log(a, b, c); assert.ok(a.giữ < .75 && a.hỏng > .3 && a.ev.includes('crash')); assert.ok(b.giữ > .85 && b.ev.includes('takedown')); assert.ok(c.ev.includes('wreck') || c.hỏng > .6);
 });

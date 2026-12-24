@@ -73,6 +73,8 @@ export class Audio {
     const t = this.c.currentTime, S = this.sfx;
     const hit = (v: number, rate: number) => { if (!this.sm?.crash) return; const s = this.c.createBufferSource(), g = this.gain(v, S); s.buffer = this.sm.crash; s.playbackRate.value = rate; s.connect(g); s.start(); };
     if (e === 'smash') { hit(.4, 1.3 + Math.random() * .6); this.burst(.12, 'bandpass', 900 + Math.random() * 900, .4, 1.2, .5); }
+    if (e === 'bump') { hit(.6, 1.1 + Math.random() * .3); this.burst(.15, 'bandpass', 1400, .4, 1, .4); }
+    if (e === 'wreck') { hit(1.4, .5); this.tone('sine', 70, 22, .9, 1, t, S); this.burst(.9, 'lowpass', 1800, .8, .6, .2); }
     if (e === 'crash' || e === 'takedown') { hit(1.1, .7 + Math.random() * .2); this.tone('sine', 95, 30, .45, .9, t, S); this.burst(.5, 'bandpass', 2600, .5, .7, .3); }
     if (e === 'takedown') [523, 784, 1047].forEach((f, i) => this.tone('triangle', f, f, .22, .14, t + .08 + i * .06, S));
     if (e === 'near') { this.burst(.4, 'bandpass', 1500, .6, 1.4, .35, t, S, .08); this.tone('sine', 1175, 1175, .16, .1, t, S); }

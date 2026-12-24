@@ -26,6 +26,7 @@ export class Skids {
     this.pos = new Float32Array(this.n * 12); const ix: number[] = []; for (let i = 0; i < this.n; i++) { const a = i * 4; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(this.pos, 3)); g.setIndex(ix); this.mesh = new T.Mesh(g, new T.MeshBasicMaterial({ color: '#08080a', transparent: true, opacity: .5, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 })); this.mesh.frustumCulled = false;
   }
+  clear() { this.pos.fill(0); this.last = [null, null]; this.mesh.geometry.attributes.position.needsUpdate = true; }
   add(car: Car, on: boolean, h: number) {
     const fx = Math.sin(h), fz = -Math.cos(h); let ch = false;
     [-1, 1].forEach((sd, k) => {

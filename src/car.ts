@@ -1,67 +1,87 @@
 // Vật lý xe kiểu arcade: hướng chạy (course) và góc trượt (slip) tách riêng nên drift luôn điều khiển được.
-import { main, others, ramps, rampHeight, bottles, clamp, wrapAngle, type Path, type Proj } from './track.ts';
+import { main, others, ramps, rampHeight, bottles, clamp, wrapAngle, START, type Path, type Proj } from './track.ts';
 
 export interface Input { steer: number; brake: boolean; nitro: boolean }
 export type Boost = 0 | 1 | 2 | 3 | 4;   // 0 không, 1 vàng, 2 cam, 3 hoàn hảo, 4 sốc
-export type Ev = 'jump' | 'roll' | 'land' | 'spin' | 'wall' | 'perfect' | 'shock' | 'bottle' | 'lap' | 'cut' | 'nitro' | 'smash' | 'takedown' | 'crash' | 'near';
+export type Ev = 'jump' | 'roll' | 'land' | 'spin' | 'wall' | 'perfect' | 'shock' | 'bottle' | 'lap' | 'cut' | 'nitro' | 'smash' | 'takedown' | 'crash' | 'near' | 'bump' | 'wreck' | 'respawn';
 export const VMAX = 68, G = 21.5;
 const BOOST_V = [0, 17, 23, 30, 46], BOOST_USE = [0, .15, .21, .24, .42];
 export const PERFECT: [number, number] = [.45, .8];
+/** Nâng cấp trong garage, cộng thẳng vào thông số gốc. */
+export interface Stats { top: number; acc: number; grip: number; tank: number }
+export const STOCK: Stats = { top: 0, acc: 1, grip: 1, tank: 1 };
 
 export class Car {
   x = 0; y = 0; z = 0; v = 0; vy = 0; course = 0; slip = 0; steer = 0;
   ground = true; air = 0; airT = 1; roll = 0; rolls = 0; pitch = 0; spin = 0; spinDir = 1;
   drift = 0; nitro = .5; boost: Boost = 0; boostT = 0; onDirt = false;
-  path: Path = main; p: Proj; time = 0; lapT = 0; best = 0; lap = 1; hit = 0;
+  path: Path = main; p: Proj; time = 0; lapT = 0; best = 0; last = 0; lap = 1; hit = 0;
+  /** hư hại 0..1, đầy là nát xe */ dmg = 0; /** giây còn lại của cú nát xe */ wreck = 0; /** thời gian miễn va chạm sau khi hồi */ inv = 0; /** góc xoay văng khi nát xe */ tumble = 0; /** giật thân xe sau va chạm */ jolt = 0;
+  /** quãng đường đã đua tính từ vạch xuất phát */ prog = 0; pace = 1; stats: Stats = { ...STOCK };
   taken = bottles.map(() => 0); events: Ev[] = [];
-  private mid = false; private pB = false; private pN = false; private tapB = -9; private tapN = -9; private vs = 0;
+  private pB = false; private pN = false; private tapB = -9; private tapN = -9; private vs = 0; private ms = 0;
 
-  constructor() { this.p = main.project(0, 235); this.reset(); }
-  reset() {
-    const a = main.at(main.project(0, 235).s, 2.4); this.path = main; this.p = main.project(a.x, a.z); Object.assign(this, { x: a.x, y: a.y, z: a.z, v: 0, vy: 0, course: Math.atan2(a.tx, -a.tz), slip: 0, steer: 0, ground: true, air: 0, roll: 0, rolls: 0, spin: 0, drift: 0, nitro: .5, boost: 0, lapT: 0, lap: 1, time: 0, mid: false, hit: 0 });
-    this.taken.fill(0);
+  constructor() { this.p = main.project(main.x[0], main.z[0]); this.reset(); }
+  /** Đặt xe ở vạch xuất phát. back: lùi sau vạch bao nhiêu mét, d: làn. */
+  reset(back = 20, d = 2.4) {
+    const a = main.at(START - back, d); this.path = main; this.p = main.project(a.x, a.z); this.ms = this.p.s;
+    Object.assign(this, { x: a.x, y: a.y, z: a.z, v: 0, vy: 0, course: Math.atan2(a.tx, -a.tz), slip: 0, steer: 0, ground: true, air: 0, roll: 0, rolls: 0, spin: 0, drift: 0, nitro: .5, boost: 0, lapT: 0, lap: 1, time: 0, hit: 0, dmg: 0, wreck: 0, inv: 0, tumble: 0, jolt: 0, prog: -back, pitch: 0, best: 0, last: 0 });
+    this.taken = bottles.map(() => 0); this.events.length = 0;
   }
-  get heading() { return this.course + this.slip + (this.spin > 0 ? this.spinDir * Math.PI * 2 * ease(1 - this.spin) : 0); }
+  get heading() { return this.course + this.slip + this.tumble + (this.spin > 0 ? this.spinDir * Math.PI * 2 * ease(1 - this.spin) : 0); }
+  /** Nhận hư hại. Đầy thì nát xe. */
+  hurt(k: number) { if (this.inv > 0 || this.wreck > 0) return; this.dmg += k; if (this.dmg >= 1) this.crash(); }
+  crash(dir = Math.random() < .5 ? -1 : 1) { if (this.inv > 0 || this.wreck > 0) return; this.dmg = 1; this.wreck = 1.8; this.spinDir = dir; this.boost = 0; this.drift = 0; this.spin = 0; this.nitro *= .5; this.events.push('wreck'); }
 
   step(dt: number, inp: Input) {
-    this.time += dt; this.lapT += dt; this.hit = Math.max(0, this.hit - dt);
+    this.time += dt; this.lapT += dt; this.hit = Math.max(0, this.hit - dt); this.inv = Math.max(0, this.inv - dt); this.jolt *= Math.exp(-dt * 6);
+    if (this.wreck > 0) {
+      this.wreck -= dt; this.tumble += this.spinDir * dt * clamp(this.v * .16, 0, 9); this.v *= Math.exp(-dt * 1.5); inp = { steer: 0, brake: false, nitro: false };
+      if (this.wreck <= 0) { const a = this.path.at(this.p.s, 0); Object.assign(this, { wreck: 0, tumble: 0, dmg: 0, inv: 2.2, v: 26, x: a.x, z: a.z, course: Math.atan2(a.tx, -a.tz), slip: 0 }); this.p = this.path.project(a.x, a.z, this.p.i); if (this.ground) this.y = this.surface(this.p).h; this.events.push('respawn'); }
+    } else this.dmg = Math.max(0, this.dmg - dt * .02);
     const tap = inp.brake && !this.pB, tapN = inp.nitro && !this.pN; this.pB = inp.brake; this.pN = inp.nitro;
-    this.steer += clamp(inp.steer - this.steer, -dt * 9, dt * 9);
+    this.steer += clamp(inp.steer - this.steer, -dt * 7, dt * 7);
     // xoay 360: chạm đúp phanh
     if (tap) { if (this.time - this.tapB < .32 && this.spin <= 0 && this.v > 20) { this.spin = 1; this.spinDir = (inp.steer || Math.sign(this.p.curv) || 1) > 0 ? 1 : -1; this.events.push('spin'); this.tapB = -9; } else this.tapB = this.time; }
     if (this.spin > 0) this.spin = Math.max(0, this.spin - dt / .85);
     this.updateNitro(dt, tapN);
 
     const c = this.p.curv, tang = Math.atan2(this.p.tx, -this.p.tz);
-    // drift
-    const ahead = this.path.at(this.p.s + this.v * .45).curv, bend = Math.abs(ahead) > Math.abs(c) ? ahead : c;
-    const turnDir = Math.abs(inp.steer) > .15 ? Math.sign(inp.steer) : Math.abs(bend) > .004 ? Math.sign(bend) : 0;
+    // drift: theo hướng đang bẻ lái; không bẻ thì theo khúc cua phía trước
+    const ahead = this.path.at(this.p.s + this.v * .4).curv, bend = Math.abs(ahead) > Math.abs(c) ? ahead : c;
+    const turnDir = Math.abs(inp.steer) > .12 ? Math.sign(inp.steer) : Math.abs(bend) > .006 ? Math.sign(bend) : 0;
     if (this.ground && inp.brake && this.v > 26 && this.spin <= 0) { if (!this.drift && turnDir) this.drift = turnDir; } else this.drift = 0;
-    const sl = this.drift ? this.drift * (.44 + .2 * this.steer * this.drift) : (this.steer * .08 + clamp(c * this.v, -1.5, 1.5) * .035) * (this.ground ? 1 : .5);
+    const sl = this.drift ? this.drift * (.42 + .2 * this.steer * this.drift) : this.steer * .08 * (this.ground ? 1 : .5);
     this.slip += (sl - this.slip) * Math.min(1, dt * (this.drift ? 5 : 4));
     // tốc độ
-    let vmax = VMAX + BOOST_V[this.boost] - (this.onDirt && this.ground ? 3 : 0); if (this.drift) vmax -= 5; if (this.spin > 0 && this.ground) vmax -= 6;
-    if (inp.brake && !this.drift && this.ground && this.spin <= 0 && this.time - this.tapB > .12) this.v = Math.max(12, this.v - 34 * dt);
-    else if (this.v < vmax) this.v = Math.min(vmax, this.v + (vmax - this.v + 6) * dt * (this.boost ? 1.5 : .62)); else this.v = Math.max(vmax, this.v - (this.ground ? 11 : 3) * dt);
-    // Lái theo đường: xe tự bám hướng đường, tay lái chỉ chọn lệch trái/phải bao nhiêu, buông ra là chạy thẳng theo đường.
-    // Vào cua xe bị văng ra ngoài theo tốc độ nên vẫn phải bẻ lái hoặc drift.
-    const cv = c * this.v, rel = clamp(wrapAngle(this.course - tang), -.95, .95), low = 1 + .5 * clamp(1 - this.v / 45, 0, 1); let goal: number, rate: number;
-    if (!this.ground) { goal = this.steer * .17; rate = 2.5; }
-    else if (this.drift) { goal = this.drift * .07 + this.steer * .36; rate = 5; }
-    else { goal = this.steer * .29 * low - clamp(cv, -2, 2) * .075 * clamp(this.v / VMAX, 0, 1.5); rate = 6.5; }
-    this.course = tang + cv * dt + rel + (goal - rel) * (1 - Math.exp(-rate * dt));
+    let vmax = (VMAX + this.stats.top) * this.pace * (1 - .1 * this.dmg) + BOOST_V[this.boost] - (this.onDirt && this.ground ? 5 : 0); if (this.drift) vmax -= 5; if (this.spin > 0 && this.ground) vmax -= 6;
+    if (this.wreck > 0) { /* đang văng: chỉ mất tốc */ }
+    else if (inp.brake && !this.drift && this.ground && this.spin <= 0 && this.time - this.tapB > .12) this.v = Math.max(12, this.v - 34 * dt);
+    else if (this.v < vmax) this.v = Math.min(vmax, this.v + (vmax - this.v + 6) * dt * (this.boost ? 1.5 : .56 * this.stats.acc)); else this.v = Math.max(vmax, this.v - (this.ground ? 11 : 3) * dt);
+    // hướng chạy: tay lái quyết định tốc độ quay, có trợ lái một phần theo cua, giới hạn bởi độ bám.
+    // Cua gắt mà chạy hết tốc thì không đủ bám: phải drift hoặc phanh.
+    let w: number; const gr = this.stats.grip;
+    if (!this.ground) w = c * this.v * .8 + this.steer * .3;
+    else if (this.wreck > 0) w = c * this.v;
+    else if (this.drift) { const cap = 132 * gr / this.v; w = clamp(c * this.v * .8 + this.steer * .85 + this.drift * .22, -cap, cap); }
+    else { const cap = Math.max(62 * gr, this.v * .7) / Math.max(18, this.v); w = clamp(c * this.v * .55 + this.steer * .82, -cap, cap); }
+    if (!inp.steer && !this.drift) w += clamp(wrapAngle(tang - this.course), -.5, .5) * 1.0;   // buông tay thì xe tự thẳng dần
+    this.course = tang + clamp(wrapAngle(this.course + w * dt - tang), -.95, .95);
     // di chuyển
     const s0 = this.surface(this.p), px = this.x, pz = this.z;
     this.x += Math.sin(this.course) * this.v * dt; this.z -= Math.cos(this.course) * this.v * dt;
-    let q = this.follow(); let s1 = this.surface(q);
+    let q = this.follow(dt); let s1 = this.surface(q);
     if (s1.h - Math.max(this.y, s0.h) > .45) {   // húc vào thành dốc
-      this.x = px + q.tx * this.v * dt; this.z = pz + q.tz * this.v * dt; this.course = tang + Math.sign(wrapAngle(this.course - tang)) * -.05; this.v *= .985; q = this.follow(); s1 = this.surface(q);
-      if (s1.h - Math.max(this.y, s0.h) > .45) { const r = ramps.find(r => r.path === this.path && Math.abs(q.s - r.s0 - r.len / 2) < r.len); if (r) { const sd = Math.sign(q.d - r.d) || 1, m = r.d + sd * (r.w / 2 + .05) - q.d; this.x += -q.tz * m; this.z += q.tx * m; q = this.follow(); s1 = this.surface(q); } }
+      this.x = px + q.tx * this.v * dt; this.z = pz + q.tz * this.v * dt; this.course = tang + Math.sign(wrapAngle(this.course - tang)) * -.05; this.v *= .985; q = this.follow(dt); s1 = this.surface(q);
+      if (s1.h - Math.max(this.y, s0.h) > .45) { const r = ramps.find(r => r.path === this.path && Math.abs(q.s - r.s0 - r.len / 2) < r.len); if (r) { const sd = Math.sign(q.d - r.d) || 1, m = r.d + sd * (r.w / 2 + .05) - q.d; this.x += -q.tz * m; this.z += q.tx * m; q = this.follow(dt); s1 = this.surface(q); } }
     }
     this.p = q; this.onDirt = this.path !== main && !insideMain(this.x, this.z);
+    // tiến độ và vòng đua tính theo hình chiếu trên đường chính
+    const L = main.length, ms = this.path === main ? q.s : main.project(this.x, this.z).s, ds = ((ms - this.ms + L * 1.5) % L) - L / 2; this.ms = ms; this.prog += ds;
+    if (this.prog >= this.lap * L) { this.lap++; this.last = this.lapT; if (!this.best || this.lapT < this.best) this.best = this.lapT; this.lapT = 0; this.events.push('lap'); }
     // lên xuống
     if (this.ground) {
-      if (s0.h - s1.h > .3) this.launch(s0.ramp?.spin ?? 0);
+      if (s0.h - s1.h > .3) this.launch(this.wreck > 0 ? 0 : s0.ramp?.spin ?? 0);
       else { this.vs += ((s1.h - s0.h) / dt - this.vs) * Math.min(1, dt * 30); this.y = s1.h; this.pitch += (Math.atan2(this.vs, Math.max(20, this.v)) - this.pitch) * Math.min(1, dt * 14); }
     }
     if (!this.ground) {
@@ -71,11 +91,11 @@ export class Car {
       if (this.y <= s1.h) { this.y = s1.h; this.ground = true; this.vs = 0; this.vy = 0; this.roll = 0; this.rolls = 0; this.events.push('land'); }
     }
     // nạp nitro
-    if (!this.boost) this.nitro += dt * (.025 + (this.drift ? .2 : 0) + (this.ground ? 0 : .16) + (this.spin > 0 ? .14 : 0));
-    this.taken.forEach((t, i) => {
-      if (t > 0) { this.taken[i] = t - dt; return; }
+    if (!this.boost && !this.wreck) this.nitro += dt * (.02 + (this.drift ? .2 : 0) + (this.ground ? 0 : .16) + (this.spin > 0 ? .14 : 0));
+    for (let i = 0; i < bottles.length; i++) {
+      if (this.taken[i] > 0) { this.taken[i] -= dt; continue; }
       const b = bottles[i]; if ((b.x - this.x) ** 2 + (b.z - this.z) ** 2 < 6.5 && Math.abs(b.y - this.y) < 3) { this.taken[i] = 8; this.nitro += .34; this.events.push('bottle'); }
-    });
+    }
     this.nitro = clamp(this.nitro, 0, 1);
   }
   private updateNitro(dt: number, tap: boolean) {
@@ -86,7 +106,7 @@ export class Car {
       else if (this.boost === 1 && this.boostT > .3) { const ok = this.boostT >= PERFECT[0] && this.boostT <= PERFECT[1]; this.boost = ok ? 3 : 2; if (ok) this.events.push('perfect'); }
       this.tapN = this.time;
     }
-    if (this.boost) { this.nitro -= BOOST_USE[this.boost] * dt; if (this.nitro <= 0) { this.nitro = 0; this.boost = 0; } }
+    if (this.boost) { this.nitro -= BOOST_USE[this.boost] / this.stats.tank * dt; if (this.nitro <= 0) { this.nitro = 0; this.boost = 0; } }
   }
   private surface(q: Proj) { const r = rampHeight(this.path, q.s, q.d); return { h: q.y + r.h, ramp: r.ramp }; }
   private launch(spin: number) {
@@ -95,7 +115,7 @@ export class Car {
     this.airT = t; this.rolls = spin * (t > 2 ? 2 : 1); this.events.push(spin ? 'roll' : 'jump');
   }
   /** Bám theo đường hiện tại, đổi đường ở chỗ rẽ, chặn ở lan can. */
-  private follow(): Proj {
+  private follow(dt: number): Proj {
     let q = this.path.project(this.x, this.z, this.p.i);
     if (this.path !== main) { const m = main.project(this.x, this.z); if (q.s > this.path.length - 3 || (q.s > 60 && Math.abs(m.d) < main.halfWidth(m.i) - 1.5)) { this.path = main; q = m; } }
     const lim = this.path.halfWidth(q.i) - 1.1;
@@ -104,17 +124,15 @@ export class Car {
       // cửa rẽ hình phễu: vẫn trong lòng một trong hai đường thì cho qua
       const sd = Math.sign(q.d), tang = Math.atan2(q.tx, -q.tz), rel = wrapAngle(this.course - tang), imp = Math.max(0, Math.sin(rel) * sd) * this.v;
       this.x += -q.tz * (sd * lim - q.d); this.z += q.tx * (sd * lim - q.d); q = this.path.project(this.x, this.z, q.i);
-      if (imp > .5) { this.course = tang - sd * Math.min(.05, imp * .004); if (imp <= 3 || this.hit > 0) this.v *= .9992; else { this.v *= 1 - clamp(imp * .009, .02, .2); this.hit = .5; this.events.push('wall'); } }
-      else this.course = tang + (rel * sd > 0 ? 0 : rel);
-    }
-    if (this.path === main) {
-      const half = main.length / 2, st = START; const rel = ((q.s - st) % main.length + main.length) % main.length; if (rel > half - 200 && rel < half + 200) this.mid = true;
-      if (this.mid && rel < 60) { this.mid = false; this.lap++; if (!this.best || this.lapT < this.best) this.best = this.lapT; this.last = this.lapT; this.lapT = 0; this.events.push('lap'); }
+      if (imp > .5) {
+        this.course = tang - sd * Math.min(.06, imp * .005);
+        if (imp <= 3 || this.hit > 0) this.v *= 1 - .55 * dt; else { this.v *= 1 - clamp(imp * .024, .04, .5); this.hit = .32; this.jolt = clamp(imp * .012, .06, .3) * sd; this.events.push('wall'); if (imp > 10 && this.ground) this.hurt((imp - 6) * .014); }
+      } else this.course = tang + (rel * sd > 0 ? 0 : rel);
     }
     return q;
   }
-  last = 0;
 }
-export const START = main.project(0, 215).s;
 const insideMain = (x: number, z: number) => { const m = main.project(x, z); return Math.abs(m.d) < main.halfWidth(m.i); };
 const ease = (t: number) => t * t * (3 - 2 * t);
+/** Tay lái cần bẻ để đạt tốc độ quay w (rad/s): dùng cho máy lái và bot test. */
+export const steerFor = (c: Car, w: number) => clamp(c.drift ? (w - c.p.curv * c.v * .8 - c.drift * .22) / .85 : (w - c.p.curv * c.v * .55) / .82, -1, 1);

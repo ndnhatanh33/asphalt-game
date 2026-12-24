@@ -1,5 +1,6 @@
 // Đồ vật húc văng được và xe cộ trên đường. Toán thuần, không phụ thuộc Three.js.
-import { main, cuts, paths, ramps, rampHeight, zoneAt, tunnels, clamp, smooth, type Path } from './track.ts';
+import { ZI } from './maps.ts';
+import { main, cuts, paths, START, ramps, rampHeight, zoneAt, tunnels, clamp, smooth, type Path } from './track.ts';
 import type { Car } from './car.ts';
 
 export type Kind = 'cone' | 'barrel' | 'crate' | 'barrier' | 'umb' | 'stall' | 'moto';
@@ -7,32 +8,33 @@ export type VKind = 'sedan' | 'van' | 'bus';
 interface Body { x: number; y: number; z: number; h: number; vx: number; vy: number; vz: number; fly: number; a: number; wa: number; ux: number; uz: number; floor: number }
 export interface Thing extends Body { k: Kind; home: [number, number, number, number]; r: number }
 export interface Veh extends Body { k: VKind; s: number; d: number; lane: number; v: number; col: number; near: boolean; L: number; W: number }
-const RAD: Record<Kind, number> = { cone: .25, barrel: .35, crate: .5, barrier: 1, umb: .5, stall: .8, moto: .4 }, HEAVY: Record<Kind, number> = { cone: 0, barrel: .008, crate: .008, barrier: .01, umb: .004, stall: .016, moto: .02 };
+const RAD: Record<Kind, number> = { cone: .25, barrel: .35, crate: .5, barrier: 1, umb: .5, stall: .8, moto: .4 }, /** [mất bao nhiêu phần tốc độ, gây hư hại bao nhiêu] */ HEAVY: Record<Kind, [number, number]> = { cone: [.012, 0], barrel: [.07, .05], crate: [.1, .07], barrier: [.34, .24], umb: [.05, .02], stall: [.22, .16], moto: [.18, .14] };
 const DIM: Record<VKind, [number, number]> = { sedan: [2.2, .9], van: [2.75, 1], bus: [5.4, 1.25] }, G = 20;
 const body = { vx: 0, vy: 0, vz: 0, fly: 0, a: 0, wa: 0, ux: 1, uz: 0, floor: 0 };
 
 export class Street {
   things: Thing[] = []; vehs: Veh[] = []; /** va chạm vừa xảy ra, để vẽ mảnh vỡ */ hits: { x: number; y: number; z: number; k: Kind | VKind }[] = [];
   private seed = 7; private hint = -1; private rnd = (a = 0, b = 1) => { this.seed = this.seed * 16807 % 2147483647; return a + (b - a) * this.seed / 2147483647; };
-  constructor(n = 11) {
+  constructor(n = 5) {
     const R = this.rnd, put = (path: Path, k: Kind, s: number, d: number, dh = 0, up = 0) => {
       const q = path.at(s, d); if (Math.abs(d) > q.hw - .5 || ramps.some(r => r.path === path && s > r.s0 - 26 && s < r.s0 + r.len + 14 && Math.abs(d - r.d) < r.w / 2 + 1.6)) return;
       if (path === main && cuts.some(c => { const p = c.project(q.x, q.z); return p.s > 1 && p.s < c.length - 1 && Math.abs(p.d) < c.halfWidth(p.i); })) return;      // chừa cửa rẽ
       const h = Math.atan2(q.tx, -q.tz) + dh; this.things.push({ ...body, k, x: q.x, y: q.y + up, z: q.z, h, floor: q.y, home: [q.x, q.y + up, q.z, h], r: RAD[k] });
     };
-    for (const path of paths) for (let s = path === main ? 60 : 50; s < path.length - 40; s += path === main ? R(48, 84) : R(26, 44)) {
-      const z = path === main ? zoneAt(s) : path === cuts[1] ? 'biển' : 'núi đá', hw = path.at(s).hw, sd = R() < .5 ? -1 : 1, d = path === main ? sd * R(1.5, hw - 2.4) : R(-2.4, 2.4), t = R();
-      if (z === 'phố' || z === 'đèn lồng') { if (t < .4) { for (let i = 0; i < 4; i++) put(path, 'moto', s + i * 1.1, sd * (hw - 1.7), sd * 1.3); } else if (t < .75) for (let i = 0; i < 3; i++) put(path, i === 1 ? 'crate' : 'stall', s + i * 2.6, sd * (hw - 1.5), Math.PI / 2); }
-      if (z === 'biển') { if (t < .6) { for (let i = 0; i < 3; i++) put(path, 'umb', s + i * 4, path === main ? -(hw - 1.4) : d + (i - 1) * 1.6); continue; } }
-      if (t < .3 || z === 'hầm') for (let i = 0; i < 6; i++) put(path, 'cone', s + i * 3.2, d + i * .28 * -sd);
-      else if (t < .55) { for (const o of [-1.05, 0, 1.05]) put(path, z === 'rừng' || z === 'núi đá' ? 'crate' : 'barrel', s, d + o); for (const o of [-.5, .5]) put(path, z === 'rừng' || z === 'núi đá' ? 'crate' : 'barrel', s, d + o, .3, .92); }
-      else if (t < .8) { put(path, 'barrier', s, d); put(path, 'cone', s - 2, d - 1.5); put(path, 'cone', s - 2, d + 1.5); }
-      else for (let i = 0; i < 3; i++) put(path, 'barrel', s + i * 4, d);
+    // thưa và có chủ đích: mỗi cụm chỉ chiếm một bên đường, luôn còn lối tránh
+    for (const path of paths) for (let s = 90; s < path.length - 60; s += path === main ? R(120, 210) : R(60, 95)) {
+      const z = path === main ? zoneAt(s) : 'rừng', i = ZI[z], q = path.at(s), hw = q.hw, sd = R() < .5 ? -1 : 1, d = path === main ? sd * R(2.6, hw - 2.6) : R(-2.2, 2.2), t = R(), box: Kind = i.green ? 'crate' : 'barrel';
+      if (path === main && (Math.abs(q.curv) > .012 || Math.abs(((s - START + path.length * 1.5) % path.length) - path.length / 2) < 90)) continue;   // chừa cua gắt và vạch xuất phát
+      if (i.city && t < .35) { for (let k = 0; k < 4; k++) put(path, 'moto', s + k * 1.1, sd * (hw - 1.7), sd * 1.3); }
+      else if ((i.city || z === 'chợ nổi') && t < .6) for (let k = 0; k < 2; k++) put(path, k ? 'crate' : 'stall', s + k * 2.6, sd * (hw - 1.5), Math.PI / 2);
+      else if (z === 'biển' && t < .6) for (let k = 0; k < 3; k++) put(path, 'umb', s + k * 4, -(hw - 1.4));
+      else if (t < .72) { for (let k = 0; k < 4; k++) put(path, 'cone', s + k * 3.4, d - k * .3 * sd); if (path === main) put(path, 'barrier', s + 15, d - sd * .8); }
+      else { for (const o of [-1.05, 0, 1.05]) put(path, box, s, d + o); put(path, box, s, d, .3, .92); }
     }
     const K: VKind[] = ['sedan', 'sedan', 'van', 'sedan', 'bus', 'sedan', 'van']; for (let i = 0; i < n; i++) { const k = K[i % 7]; this.vehs.push({ ...body, x: 0, y: 0, z: 0, h: 0, k, s: 0, d: 0, lane: 0, v: 0, col: i % 6, near: false, L: DIM[k][0], W: DIM[k][1] }); }
     this.reset();
   }
-  reset() { this.hint = -1; for (const t of this.things) this.rest(t); this.vehs.forEach((v, i) => this.spawn(v, main.project(0, 235).s, 110 + i * 36)); }
+  reset() { this.hint = -1; for (const t of this.things) this.rest(t); this.vehs.forEach((v, i) => this.spawn(v, START, 220 + i * 95)); }
   private rest(t: Thing) { [t.x, t.y, t.z, t.h] = t.home; t.fly = t.a = 0; }
   private spawn(v: Veh, s0: number, ahead: number) {
     const L = main.length, left = this.rnd() < .45; v.lane = left ? -4 : 4; v.v = left ? 31 : 25; let s = (s0 + ahead) % L;
@@ -47,28 +49,41 @@ export class Street {
     b.fly += dt; b.vy -= G * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.a -= b.wa * dt; const f = b.floor + r;
     if (b.y < f && b.vy < 0) { b.y = f; b.vy *= -.42; b.vx *= .62; b.vz *= .62; b.wa *= .6; if (Math.abs(b.vy) < 1) { b.vy = 0; b.wa *= .5; } }
   }
-  step(dt: number, car: Car) {
-    const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), power = car.boost > 0 || car.spin > 0 || !!car.drift || !car.ground;
+  /** car là xe người chơi (quyết định xe cộ xuất hiện ở đâu), rivals cũng va chạm được. */
+  step(dt: number, car: Car, rivals: Car[] = []) {
+    const all = [car, ...rivals];
     for (const t of this.things) {
-      const dx = t.x - car.x, dz = t.z - car.z, q = dx * dx + dz * dz;
-      if (t.fly) { if (t.fly < 3) this.fly(t, dt, .2); else { t.fly += dt; if (t.fly > 9 && q > 3e4) this.rest(t); } continue; }
-      if (q > 14) continue; const al = dx * fx + dz * fz, la = -dx * fz + dz * fx;
-      if (Math.abs(al) < 2.3 + t.r * .5 && Math.abs(la) < .95 + t.r && t.y - car.y < 1.3 && car.y - t.y < 1.2) { this.toss(t, car, la, this.rnd(3, 8.5), this.rnd(5, 13), this.rnd(.7, 1.12)); if (!car.boost) car.v *= 1 - HEAVY[t.k]; car.nitro = Math.min(1, car.nitro + .02); car.events.push('smash'); this.hits.push({ x: t.x, y: t.y + .5, z: t.z, k: t.k }); }
+      if (t.fly) { if (t.fly < 3) this.fly(t, dt, .2); else { t.fly += dt; if (t.fly > 9 && (t.x - car.x) ** 2 + (t.z - car.z) ** 2 > 3e4) this.rest(t); } continue; }
+      for (const c of all) {
+        const dx = t.x - c.x, dz = t.z - c.z; if (dx * dx + dz * dz > 14) continue; const fx = Math.sin(c.heading), fz = -Math.cos(c.heading), al = dx * fx + dz * fz, la = -dx * fz + dz * fx;
+        if (Math.abs(al) < 2.3 + t.r * .5 && Math.abs(la) < .95 + t.r && t.y - c.y < 1.3 && c.y - t.y < 1.2) {
+          const [slow, hurt] = HEAVY[t.k], k = c.boost > 1 ? .5 : 1; this.toss(t, c, la, this.rnd(3, 8.5), this.rnd(5, 13), this.rnd(.7, 1.12)); if (c.inv <= 0) { c.v *= 1 - slow * k; if (hurt) { c.hurt(hurt * k); c.jolt = clamp(-la, -1, 1) * slow; c.course -= Math.sign(la || 1) * slow * .25; } }
+          c.events.push('smash'); if (c === car) this.hits.push({ x: t.x, y: t.y + .5, z: t.z, k: t.k }); break;
+        }
+      }
     }
     const p = car.path === main ? car.p : main.project(car.x, car.z, this.hint, 50); this.hint = p.i; const L = main.length;
     for (const v of this.vehs) {
-      if (v.fly) { this.fly(v, dt, v.fly > .6 ? .75 : 0); if (v.fly > 3.2) this.spawn(v, p.s, this.rnd(300, 420)); continue; }
-      const rel = ((v.s - p.s + L * 1.5) % L) - L / 2; if (rel < -70 || rel > 460) { this.spawn(v, p.s, this.rnd(290, 440)); continue; }
+      if (v.fly) { this.fly(v, dt, v.fly > .6 ? .75 : 0); if (v.fly > 3.2) this.spawn(v, p.s, this.rnd(360, 520)); continue; }
+      const rel = ((v.s - p.s + L * 1.5) % L) - L / 2; if (rel < -70 || rel > 700) { this.spawn(v, p.s, this.rnd(330, 640)); continue; }
       v.s = (v.s + v.v * dt) % L; let to = v.lane; const r = ramps.find(r => r.path === main && v.s > r.s0 - 60 && v.s < r.s0 + r.len + 4 && Math.abs(to - r.d) < r.w / 2 + v.W + .3); if (r) { const g = r.w / 2 + v.W + .5, a = r.d - g, b = r.d + g, m = main.at(v.s).hw - v.W - .3; to = a < -m ? b : b > m ? a : Math.abs(a - v.lane) < Math.abs(b - v.lane) ? a : b; }
-      v.d += clamp(to - v.d, -4 * dt, 4 * dt); this.place(v); if (Math.abs(rel) > 14) continue;
-      const dx = v.x - car.x, dz = v.z - car.z, al = dx * fx + dz * fz, la = -dx * fz + dz * fx, gap = Math.abs(la) - 1 - v.W, hi = v.k === 'sedan' ? 1.35 : v.k === 'van' ? 2.2 : 3; if (car.y - v.y > hi) continue;
-      if (Math.abs(al) < 2.2 + v.L && gap < 0) {
-        const rear = gap < -.6, up = v.k === 'bus' ? 5 : this.rnd(6.5, 9.5); this.toss(v, car, la * .9, up, this.rnd(2.5, 5) * (v.k === 'bus' ? .5 : 1), rear ? .85 : .6);
-        if (power) { car.nitro = Math.min(1, car.nitro + .16); car.events.push('takedown'); } else { car.v *= rear ? .62 : .9; car.events.push('crash'); }
-        this.hits.push({ x: v.x, y: v.y + .8, z: v.z, k: v.k });
-      } else if (!v.near && Math.abs(al) < 1.5 && gap < 1.5 && car.v - v.v > 18) { v.near = true; car.nitro = Math.min(1, car.nitro + .06); car.events.push('near'); }
+      v.d += clamp(to - v.d, -4 * dt, 4 * dt); this.place(v);
+      for (const c of all) {
+        const dx = v.x - c.x, dz = v.z - c.z; if (dx * dx + dz * dz > 120 || c.inv > 0 || c.wreck > 0) continue; const fx = Math.sin(c.heading), fz = -Math.cos(c.heading), al = dx * fx + dz * fz, la = -dx * fz + dz * fx, gap = Math.abs(la) - 1 - v.W, hi = v.k === 'sedan' ? 1.35 : v.k === 'van' ? 2.2 : 3; if (c.y - v.y > hi) continue;
+        if (Math.abs(al) < 2.2 + v.L && gap < 0) {
+          const dv = c.v - v.v, side = gap > -.55 || dv < 8, big = v.k === 'bus' ? 1.5 : v.k === 'van' ? 1.2 : 1, sg = Math.sign(la || 1);
+          if (side) {                                             // quẹt sườn: cả hai dạt ra, mất tốc, trầy xe
+            v.d = clamp(v.d + sg * (.25 - gap), -main.at(v.s).hw + v.W, main.at(v.s).hw - v.W); this.place(v); c.course -= sg * .1; c.jolt = -sg * .16; if (c.hit <= 0) { c.hit = .5; c.v *= 1 - .13 * big; c.hurt(.14 * big); c.events.push('bump'); if (c === car) this.hits.push({ x: (v.x + c.x) / 2, y: v.y + .6, z: (v.z + c.z) / 2, k: 'cone' }); }
+          } else if (c.boost > 1 || !c.ground) {                  // đủ lực: hất văng
+            this.toss(v, c, la * .9, v.k === 'bus' ? 5 : this.rnd(6.5, 9.5), this.rnd(2.5, 5), .9); c.v *= .94; c.nitro = Math.min(1, c.nitro + .16); c.events.push('takedown'); if (c === car) this.hits.push({ x: v.x, y: v.y + .8, z: v.z, k: v.k });
+          } else {                                                // tông đuôi: mất hơn nửa tốc độ; tông mạnh hoặc xe đã hỏng nặng thì nát
+            const f = clamp(dv / 40, .3, 1.3) * big; this.toss(v, c, la * .9, 3 + f * 2, this.rnd(1, 3), .55); c.v *= clamp(1 - .5 * f, .3, .85); c.boost = 0; c.course -= sg * .16; c.jolt = -sg * .3; c.events.push('crash'); c.hurt(.5 * f); if (c === car) this.hits.push({ x: v.x, y: v.y + .8, z: v.z, k: v.k });
+          }
+          break;
+        } else if (c === car && !v.near && Math.abs(al) < 1.5 && gap < 1.5 && c.v - v.v > 18) { v.near = true; c.nitro = Math.min(1, c.nitro + .06); c.events.push('near'); }
+      }
     }
   }
 }
 /** 0 ngoài trời, 1 trong hầm. */
-export const dim = (s: number) => { s = ((s % main.length) + main.length) % main.length; return Math.max(...tunnels.map(t => smooth(t.a - 4, t.a + 16, s) * (1 - smooth(t.b - 16, t.b + 4, s)))); };
+export const dim = (s: number) => { s = ((s % main.length) + main.length) % main.length; return Math.max(0, ...tunnels.map(t => smooth(t.a - 4, t.a + 16, s) * (1 - smooth(t.b - 16, t.b + 4, s)))); };

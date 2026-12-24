@@ -1,0 +1,4 @@
+// Bản xe ít đa giác cho đối thủ. Cần thêm: npm i meshoptimizer. Dùng: node lod.mjs car.glb rival.glb
+import { NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import { weld, quantize, dedup, prune, simplify, dequantize } from '@gltf-transform/functions'; import { MeshoptSimplifier } from 'meshoptimizer';
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS), d = await io.read(process.argv[2]), tri = () => d.getRoot().listMeshes().flatMap(m => m.listPrimitives()).reduce((a, p) => a + p.getIndices().getCount() / 3, 0); console.log(tri());
+await d.transform(dequantize(), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: .14, error: .012 }), dedup(), prune(), quantize({ quantizePosition: 13, quantizeNormal: 8 })); console.log(tri()); await io.write(process.argv[3], d);

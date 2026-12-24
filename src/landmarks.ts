@@ -1,0 +1,92 @@
+// Công trình riêng của TP.HCM, Cần Thơ, Đà Lạt, dựng bằng khối cơ bản có màu theo đỉnh.
+import * as T from 'three';
+import { map, main, zone, bridges } from './track.ts';
+import { LAKE, saigon } from './maps.ts';
+import type { Mood } from './mood.ts';
+
+/** Gom nhiều khối nhỏ thành một mesh. glow: khối tự sáng ban đêm. */
+export class Kit {
+  private p: number[] = []; private n: number[] = []; private k: number[] = []; private M = new T.Matrix4(); private N = new T.Matrix3(); private v = new T.Vector3(); private c = new T.Color();
+  /** Gốc tọa độ, dùng chung giữa bộ khối thường và bộ khối sáng. */
+  constructor(private at = new T.Matrix4()) {}
+  /** Đặt gốc tọa độ cho các khối tiếp theo. */
+  origin(x: number, y: number, z: number, r = 0, s = 1) { this.at.compose(new T.Vector3(x, y, z), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), r), new T.Vector3(s, s, s)); return this; }
+  add(g: T.BufferGeometry, x: number, y: number, z: number, col: string, rx = 0, ry = 0, rz = 0, gain = 1) {
+    this.M.compose(this.v.set(x, y, z).clone(), new T.Quaternion().setFromEuler(new T.Euler(rx, ry, rz)), new T.Vector3(1, 1, 1)).premultiply(this.at); this.N.getNormalMatrix(this.M); this.c.set(col).multiplyScalar(gain);
+    const q = g.index ? g.toNonIndexed() : g, P = q.attributes.position, O = q.attributes.normal; for (let i = 0; i < P.count; i++) { this.v.fromBufferAttribute(P, i).applyMatrix4(this.M); this.p.push(this.v.x, this.v.y, this.v.z); this.v.fromBufferAttribute(O, i).applyMatrix3(this.N).normalize(); this.n.push(this.v.x, this.v.y, this.v.z); this.k.push(this.c.r, this.c.g, this.c.b); } return this;
+  }
+  /** Hộp, y là đáy. */
+  box(x: number, y: number, z: number, w: number, h: number, d: number, col: string, ry = 0, gain = 1) { return this.add(new T.BoxGeometry(w, h, d), x, y + h / 2, z, col, 0, ry, 0, gain); }
+  cyl(x: number, y: number, z: number, r1: number, r0: number, h: number, col: string, seg = 10, gain = 1) { return this.add(new T.CylinderGeometry(r1, r0, h, seg), x, y + h / 2, z, col, 0, 0, 0, gain); }
+  /** Thanh nối hai điểm. */
+  bar(a: [number, number, number], b: [number, number, number], r: number, col: string, seg = 5, gain = 1) { const A = new T.Vector3(...a), B = new T.Vector3(...b), d = B.clone().sub(A), g = new T.CylinderGeometry(r, r, d.length(), seg, 1, true); g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize())); const m = A.add(B).multiplyScalar(.5); return this.add(g, m.x, m.y, m.z, col, 0, 0, 0, gain); }
+  /** Mái dốc hai phía, sống mái dọc trục z. */
+  roof(x: number, y: number, z: number, w: number, h: number, d: number, col: string, ry = 0) { const s = new T.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(0, h); const g = new T.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }); g.translate(0, 0, -d / 2); return this.add(g, x, y, z, col, 0, ry); }
+  get size() { return this.p.length; }
+  mesh(m: T.Material, cast = true) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(this.n, 3)); g.setAttribute('color', new T.Float32BufferAttribute(this.k, 3)); const q = new T.Mesh(g, m); q.castShadow = cast; return q; }
+}
+export interface Ctx { root: T.Group; md: Mood; used: [number, number, number][]; ground: (x: number, z: number) => number; rnd: (a?: number, b?: number) => number; tower: (f: number, x: number, z: number, w: number, d: number, h: number, a: number, y: number) => void; road: (x: number, z: number) => number }
+
+/** Cầu dây văng: trụ chữ A hai bên đường và dây hai mặt phẳng. */
+function stay(K: Kit, L: Kit, s0: number, H: number, span: number, col: string, wire: string, lean = 0) {
+  const q = main.at(s0), w = q.hw + 1.6, ry = Math.atan2(-q.tx, -q.tz), f = (d: number, y: number, a = 0): [number, number, number] => [q.x - q.tz * d + q.tx * a, q.y + y, q.z + q.tx * d + q.tz * a];
+  for (const sd of [-1, 1]) { K.bar(f(sd * (w + 1.4), -24), f(sd * (w + .6), 12), 1.7, col, 6); K.bar(f(sd * (w + .6), 12), f(sd * 1.6, H * .72, lean * .7), 1.35, col, 6); }
+  K.bar(f(0, H * .68, lean * .66), f(0, H, lean), 1.9, col, 6); K.bar(f(-w - .6, 11), f(w + .6, 11), 1, col, 6);
+  for (const dir of [-1, 1]) for (let i = 1; i <= 9; i++) for (const sd of [-1, 1]) { const e = main.at(s0 + dir * i * span / 9, sd * w), y = H * (.7 + .28 * i / 9); K.bar([e.x, e.y + .8, e.z], f(sd * .5, y, lean * y / H), .1, wire, 3); }
+  for (const sd of [-1, 1]) for (let i = 0; i < 9; i++) { const a = f(sd * (w + .6 - i * (w - 1) / 9 * 1), 12 + i * (H * .72 - 12) / 9, lean * .08 * i); L.box(a[0], a[1], a[2], .5, 1.6, .5, i % 2 ? '#35b8ff' : '#ffb63a', ry, 2.6); }
+}
+
+export function landmarks(c: Ctx) {
+  const O = new T.Matrix4(), K = new Kit(O), L = new Kit(O), { rnd, ground, used, tower } = c, keep = (x: number, z: number, r: number) => used.push([x, z, r]);
+  if (map.id === 'hcm') {
+    // cầu Ba Son: một trụ nghiêng
+    const b = bridges[0]; stay(K, L, (b.a + b.b) / 2 - 30, 62, 120, '#eef0f0', '#f4f4f2', 16);
+    // Landmark 81: bó tháp vuông bậc thang
+    { const x = 590, z = -400, y = ground(x, z); keep(x, z, 42); for (const [i, j, h] of [[0, 0, 262], [-1, 0, 205], [1, 0, 222], [0, -1, 188], [0, 1, 236], [-1, -1, 128], [1, 1, 158], [-1, 1, 146], [1, -1, 112]]) tower(1, x + i * 13, z + j * 13, 12.6, 12.6, h, 0, y); K.cyl(x, y + 262, z, .5, 1.6, 38, '#dfe6ea', 6); L.box(x, y + 262, z, 9, 1.2, 9, '#ffe2a8', 0, 2.4); }
+    // Bitexco: búp sen cong và sân đỗ trực thăng
+    { const x = 30, z = -372, y = ground(x, z); keep(x, z, 26); const g = new T.CylinderGeometry(1, 1, 1, 20, 14, false), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const t = P.getY(i) + .5, r = 15 * Math.sin(Math.PI * (.24 + .7 * Math.pow(t, 1.25))) + 1; P.setXYZ(i, P.getX(i) * r, t * 178, P.getZ(i) * r * .78 - t * t * 5); } g.computeVertexNormals(); K.add(g, x, y, z, '#5f86a8'); for (let i = 1; i < 26; i++) { const t = i / 26, r = 15 * Math.sin(Math.PI * (.24 + .7 * Math.pow(t, 1.25))) + 1.15; const o = new T.TorusGeometry(r, .16, 3, 20); o.rotateX(Math.PI / 2); o.scale(1, 1, .78); (i % 3 ? K : L).add(o, x, y + t * 178, z - t * t * 5, i % 3 ? '#cfdde8' : '#9fd8ff', 0, 0, 0, i % 3 ? 1 : 1.6); } K.cyl(x, y + 132, z + 15, 11, 9, 1.6, '#e8ebec', 20); L.cyl(x, y + 133.5, z + 15, 11.2, 11.2, .5, '#ff4a3a', 20, 2); }
+    // Nhà thờ Đức Bà, mặt tiền quay ra đường xuất phát
+    { const x = -66, z = -40, y = ground(x, z); keep(x, z, 30); for (const e of [-20, 0, 20]) keep(-30, z + e, 9); const br = '#b5573c', lt = '#e2c9b0', dk = '#7c3524'; K.origin(x, y, z, Math.PI / 2); K.box(0, 0, -16, 17, 15, 44, br).roof(0, 15, -16, 18, 8, 45, '#8a4a36'); K.box(0, 0, 8, 8, 21, 4, br).roof(0, 21, 8, 9, 5, 4.4, '#8a4a36'); for (const sd of [-1, 1]) { K.box(sd * 8, 0, 8, 7, 26, 7, br); for (const h of [8, 17, 25.6]) K.box(sd * 8, h, 8, 7.6, .7, 7.6, lt); for (const e of [-1.5, 1.5]) K.box(sd * 8 + e, 18.6, 11.55, 1.4, 5.5, .2, dk); K.add(new T.ConeGeometry(4.6, 17, 4), sd * 8, 34.7, 8, '#8f9aa2', 0, Math.PI / 4); K.box(sd * 8, 43, 8, .25, 2.6, .25, '#e8e8e4').box(sd * 8, 44.2, 8, 1.3, .25, .25, '#e8e8e4'); L.box(sd * 8, 2.5, 11.6, 2, 5, .15, '#ffb860', 0, 1.2); } K.box(0, 0, 10.4, 5, 8, .5, lt); K.box(0, 1, 10.7, 3, 5.6, .2, dk); { const o = new T.TorusGeometry(2, .3, 6, 18); K.add(o, 0, 14, 10.3, lt); L.add(new T.CircleGeometry(1.8, 16), 0, 14, 10.35, '#ffcf80', 0, 0, 0, 1.2); } K.origin(0, 0, 0); }
+    // chợ Bến Thành
+    { const x = -195, z = 70, y = ground(x, z); keep(x, z, 34); for (const e of [-22, 0, 22]) keep(-166, z + e, 9); const w = '#e9d3a2', r = '#a44a2e'; K.origin(x, y, z, Math.PI / 2); K.box(0, 0, 0, 52, 8, 34, w); for (const e of [-13, 0, 13]) K.roof(e, 8, 0, 14, 4, 36, r); K.box(0, 0, 18.5, 11, 17, 7, w).box(0, 17, 18.5, 12, .8, 8, '#f6ead0').box(0, 17.8, 18.5, 7, 4.5, 6, w); K.add(new T.ConeGeometry(6, 4.5, 4), 0, 24.4, 18.5, r, 0, Math.PI / 4); L.add(new T.CircleGeometry(2, 20), 0, 13, 22.1, '#fff3d0', 0, 0, 0, 1.3); K.box(0, 12.9, 22.2, .3, 1.5, .1, '#222').box(.5, 12.9, 22.2, 1.1, .25, .1, '#222'); K.box(0, 0, 22.1, 5, 6.5, .2, '#4a3020'); for (let i = -4; i < 5; i++) if (i) L.box(i * 5.4, .8, 17.2, 3.6, 3.4, .2, '#ffc070', 0, .9); K.origin(0, 0, 0); }
+    // tàu trên sông
+    for (let i = 0; i < 9; i++) { const z = -900 + i * 190, x = saigon(z) + rnd(-26, 26); if (Math.abs(z + 290) < 40) continue; K.origin(x, .2, z, rnd(-.3, .3)); K.box(0, 0, 0, 6, 1.6, 19, '#efece4').box(0, 1.6, 1, 5, 2.6, 13, '#d8b48a').box(0, 4.2, 1, 5.6, .4, 14, '#a44a2e'); L.box(0, 2, 1, 5.1, 1.2, 12, '#ffc070', 0, 1); K.origin(0, 0, 0); }
+  }
+  if (map.id === 'ct') {
+    const b = bridges[0], m = (b.a + b.b) / 2; stay(K, L, m - 72, 58, 84, '#e9e6dc', '#ffcf4a'); stay(K, L, m + 72, 58, 84, '#e9e6dc', '#ffcf4a');
+    for (const br of bridges) for (let s = br.a + 34; s < br.b - 20; s += 36) { const q = main.at(s); if (q.y > 2) K.cyl(q.x, -9, q.z, 1.6, 1.6, q.y + 6, '#b8b2a6', 8); }
+    // chợ nổi Cái Răng: ghe chở trái cây, cây bẹo treo hàng
+    const [za, zb] = zone('chợ nổi'), FR = ['#ffb52e', '#e8542a', '#7bb53a', '#f2d64a', '#c23a5a']; let n = 0;
+    for (let i = 0; i < 400 && n < 64; i++) { const s = rnd(za, zb), sd = rnd() < .5 ? -1 : 1, d = sd * rnd(16, 62), q = main.at(s, d); if (map.natural(q.x, q.z) > -4 || used.some(u => Math.hypot(u[0] - q.x, u[1] - q.z) < u[2] + 6)) continue; keep(q.x, q.z, 6); n++;
+      const big = rnd() < .45, Z = big ? 14 : 9, W = big ? 3.8 : 2.4, cl = ['#7a4a2a', '#5a3a26', '#2f6a78', '#8a3a2a'][n % 4]; K.origin(q.x, .1, q.z, Math.atan2(q.tx, q.tz) + rnd(-.35, .35)); const h = new T.CylinderGeometry(W / 2, W * .3, Z, 8, 1); h.rotateX(Math.PI / 2); h.scale(1, .62, 1); K.add(h, 0, .35, 0, cl).box(0, .8, 0, W * .92, .25, Z * .96, '#a9784a'); K.box(0, .5, Z * .48, W * .5, 1.1, .8, '#c23a2a');
+      const f = FR[n % 5]; for (let k = 0; k < (big ? 12 : 6); k++) K.add(new T.IcosahedronGeometry(.55, 0), rnd(-W * .3, W * .3), 1.15 + rnd(0, .5), rnd(-Z * .05, Z * .38), f); if (big) { K.box(0, 1, -Z * .25, W * .85, 1.8, Z * .38, '#c9a878').box(0, 2.8, -Z * .25, W, .2, Z * .42, '#6d4a30'); L.box(0, 1.5, -Z * .25, W * .87, .7, Z * .3, '#ffc070', 0, 1.2); } K.cyl(W * .3, 1, Z * .3, .05, .07, 5.5, '#d9c08a', 4); K.add(new T.IcosahedronGeometry(.35, 0), W * .3, 5.4, Z * .3, f).add(new T.IcosahedronGeometry(.3, 0), W * .3, 4.7, Z * .3, f); L.add(new T.IcosahedronGeometry(.22, 0), W * .3, 3.6, Z * .3, '#ffd890', 0, 0, 0, 3); }
+    // bến Ninh Kiều: nhà lồng cổ và tàu nhà hàng
+    { const x = 31, z = 70, y = ground(x, z); keep(x, z, 17); K.origin(x, y, z); K.box(0, 0, 0, 17, 6, 30, '#efd9a0').roof(0, 6, 0, 20, 5, 33, '#b0452a').box(0, 11, 0, 5, 2.6, 7, '#efd9a0').roof(0, 13.6, 0, 6.6, 2.4, 9, '#b0452a'); for (let i = -4; i < 5; i++) L.box(-8.6, .6, i * 3.2, .15, 3.6, 2.2, '#ffc070', 0, 1); K.origin(0, 0, 0); }
+    for (const [x, z] of [[92, 0], [96, 150], [94, -110]]) { K.origin(x, .2, z); K.box(0, 0, 0, 9, 2, 34, '#f1efe8').box(0, 2, -1, 8, 3, 28, '#e8ddc4').box(0, 5, -1, 8.6, .4, 29, '#b0452a').box(0, 5.4, -1, 7, 2.6, 22, '#e8ddc4').box(0, 8, -1, 8, .4, 24, '#b0452a'); for (const e of [-4.1, 4.1]) { L.box(e, 2.9, -1, .15, 1.4, 27, '#ffcf80', 0, 1.5); L.box(e * .87, 6, -1, .15, 1.2, 21, '#ffcf80', 0, 1.5); L.box(e * 1.06, 5, -1, .12, .15, 29, '#ff4a8a', 0, 2.6); } K.origin(0, 0, 0); }
+    // ruộng lúa: luống mạ và bờ
+    for (let i = 0; i < 900; i++) { const [r0, r1] = zone('ruộng'), [w0, w1] = [2990, 3420], s = i % 2 ? rnd(r0, r1) : rnd(w0, w1), q = main.at(s, (rnd() < .5 ? -1 : 1) * rnd(16, 70)); if (c.road(q.x, q.z) < 5 || map.natural(q.x, q.z) < 2) continue; K.box(q.x, ground(q.x, q.z) - .1, q.z, 7, .75, 1.1, i % 3 ? '#8cc63a' : '#a6cf45', 0); }
+  }
+  if (map.id === 'dl') {
+    // nhà thờ Con Gà
+    { const x = -58, z = 70, y = ground(x, z), pk = '#c99478', rf = '#8c3f2c', lt = '#ecd6c2'; keep(x, z, 26); for (let e = -30; e < 50; e += 14) keep(-24, z + e, 10); K.origin(x, y, z, Math.PI / 2); K.box(0, 0, -12, 13, 11, 34, pk).roof(0, 11, -12, 15, 8, 35, rf).box(0, 0, -16, 26, 10, 9, pk).roof(0, 10, -16, 9, 6, 27, rf, Math.PI / 2); K.box(0, 0, 8, 9, 27, 8, pk); for (const h of [9, 18, 26.6]) K.box(0, h, 8, 9.6, .6, 8.6, lt); for (const e of [-2, 0, 2]) K.box(e, 19.5, 12.05, 1, 5, .15, '#5a2c22'); K.add(new T.ConeGeometry(5.6, 19, 4), 0, 36.7, 8, rf, 0, Math.PI / 4).box(0, 46, 8, .25, 3, .25, '#ddd').box(0, 47.5, 8, 1.6, .3, .2, '#ddd'); K.box(0, 0, 12.2, 3.6, 6, .3, '#5a2c22'); L.box(0, 10.6, 12.1, 2.6, 5.4, .15, '#ffb860', 0, 1.3); for (let i = 0; i < 5; i++) for (const e of [-6.6, 6.6]) L.box(e, 3, -24 + i * 6, .15, 4.6, 1.4, '#ffb860', 0, 1.1); K.origin(0, 0, 0); }
+    // ga Đà Lạt: ba mái nhọn
+    { const x = -40, z = -58, y = ground(x, z), w = '#edc873', r = '#a5472c'; keep(x, z, 30); K.origin(x, y, z, Math.PI / 2); K.box(0, 0, 0, 46, 7, 13, w).roof(0, 7, 0, 15, 4, 47, r, Math.PI / 2); for (const e of [-9, 0, 9]) { const h = e ? 14 : 17; K.box(e, 0, 5, 8, h - 6, 6, w).roof(e, h - 6, 5, 9, 8, 7, r); L.box(e, 1, 8.1, 4.6, h - 8, .15, '#ffcf80', 0, 1.1); K.box(e, 4, 8.2, 4.8, .3, .1, '#8a5a30'); } K.box(0, 13, 8.1, 0.1, .1, .1, w); L.add(new T.CircleGeometry(1.1, 16), 0, 13, 8.6, '#fff3d0', 0, 0, 0, 1.4); K.origin(0, 0, 0); }
+    // quảng trường Lâm Viên: hoa dã quỳ và nụ atiso bằng kính
+    { const x = 36, z = 96, y = ground(x, z); keep(x, z, 14); for (let k = 0; k < 3; k++) for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283 + k * .26, g = new T.SphereGeometry(1, 6, 4); g.scale(1.9 - k * .3, .35, 5.2 - k * 1.1); g.rotateX(-.5 - k * .32); g.translate(0, 2.2 + k * 1.9, 5.4 - k * 1.7); g.rotateY(a); (k === 1 ? L : K).add(g, x, y, z, k ? '#ffc21e' : '#f2a516', 0, 0, 0, k === 1 ? 1 : 1); } L.add(new T.SphereGeometry(3, 12, 8), x, y + 5.5, z, '#ffdf6a', 0, 0, 0, 1.1); }
+    { const x = 36, z = 140, y = ground(x, z); keep(x, z, 11); for (let k = 0; k < 4; k++) for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283 + k * .39, g = new T.SphereGeometry(1, 6, 5); g.scale(2.2, 5.5 - k * .5, .5); g.rotateX(-.36 + k * .1); g.translate(0, 4.6 + k * 2.3, 3.9 - k * .95); g.rotateY(a); (k === 2 ? L : K).add(g, x, y, z, ['#5fa84a', '#74bd55', '#9fe07a', '#c78ad0'][k]); } }
+    // nhà kính và luống hoa: ban đêm cả đồi sáng đèn
+    const [a, e] = zone('vườn hoa'), FC = ['#c23a8a', '#8a55d8', '#f0c02a', '#e8452e', '#f4f0ea', '#e87ab0'];
+    for (let s = a - 60, i = 0; s < e + 60; s += 13, i++) for (const sd of [-1, 1]) for (const off of [24, 46, 68, 90]) {
+      const q = main.at(s, sd * off); if (c.road(q.x, q.z) < 9 || used.some(u => Math.hypot(u[0] - q.x, u[1] - q.z) < u[2] + 9)) continue; keep(q.x, q.z, 9); const ry = Math.atan2(q.tx, q.tz), y = ground(q.x, q.z);
+      if ((i + off) % 3) { const g = new T.CylinderGeometry(4, 4, 19, 10, 1, false, -Math.PI / 2, Math.PI); g.rotateX(-Math.PI / 2); (c.md.lamp > .5 ? L : K).origin(q.x, y - .3, q.z, ry + Math.PI / 2).add(g, 0, 0, 0, c.md.lamp > .5 ? ['#ff9a3c', '#ff6fb0', '#ffbe5c'][(i + off) % 3 || 0] : '#e8eef0', 0, 0, 0, 1.15); K.origin(q.x, y - .3, q.z, ry + Math.PI / 2); for (let k = -4; k < 5; k++) { const o = new T.TorusGeometry(4.04, .08, 3, 10, Math.PI); K.add(o, 0, 0, k * 2.3, '#8a9498'); } }
+      else { K.origin(q.x, y, q.z, ry + Math.PI / 2); for (let k = -3; k < 4; k++) K.box(k * 2, -.2, 0, 1.3, 1.1, 18, FC[(i + off + k + 60) % 6]); }
+      K.origin(0, 0, 0); L.origin(0, 0, 0);
+    }
+    // thuyền thiên nga trên hồ
+    for (let i = 0; i < 12; i++) { const t = rnd(0, 6.3), r = rnd(.2, .72), x = LAKE.x + Math.cos(t) * LAKE.a * r, z = LAKE.z + Math.sin(t) * LAKE.b * r; K.origin(x, .2, z, rnd(0, 6)); const g = new T.SphereGeometry(1, 8, 6); g.scale(1.4, .9, 2.2); K.add(g, 0, .4, 0, '#fbfaf6').bar([0, .8, 1.6], [0, 3, 2.2], .22, '#fbfaf6').box(0, 2.8, 2.5, .5, .5, 1, '#fbfaf6').box(0, 2.85, 3.1, .3, .25, .5, '#f08a2a'); K.origin(0, 0, 0); }
+    // tua bin gió Cầu Đất
+    for (const [x, z] of [[-330, -430], [-250, -520], [-400, -330], [560, -330], [600, -470]]) { const y = ground(x, z); keep(x, z, 4); K.cyl(x, y, z, 1, 2, 62, '#f4f5f5', 8); const t = rnd(0, 2); for (let i = 0; i < 3; i++) { const w = t + i * 2.094; K.bar([x, y + 62, z + 2.6], [x + Math.cos(w) * 27, y + 62 + Math.sin(w) * 27, z + 2.6], .5, '#f4f5f5', 4); } L.box(x, y + 63, z, .8, .8, .8, '#ff3020', 0, 3); }
+  }
+  if (K.size) c.root.add(K.mesh(new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })));
+  if (L.size) { const m = c.md.win > 0 ? new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, color: new T.Color().setScalar(.72) }) : new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, color: '#b8b8b8' }); c.root.add(L.mesh(m, false)); }
+}
