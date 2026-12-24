@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8">
 <title>Đua xe Đà Nẵng</title>
-<meta name="claude:search" content="Game đua xe 3D kiểu arcade như Asphalt chạy trên trình duyệt điện thoại: một mình chạy quanh đường đua Đà Nẵng qua cầu Rồng, núi Sơn Trà và bãi biển lúc hoàng hôn. Người chơi lái tay, drift, nitro nhiều mức, bay dốc, lộn vòng, xoay 360 độ, đi đường tắt và xem thời gian từng vòng.">
+<meta name="claude:search" content="Game đua xe 3D kiểu arcade như Asphalt chạy trên trình duyệt điện thoại: một mình chạy quanh đường đua Đà Nẵng qua cầu Rồng, đèo Sơn Trà, hầm, Cầu Vàng, bãi biển, Ngũ Hành Sơn và phố đèn lồng lúc hoàng hôn. Người chơi lái tay, drift, nitro nhiều mức, bay dốc, lộn vòng, xoay 360 độ, đi đường tắt và xem thời gian từng vòng.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@0,500;0,700;1,800&display=swap">
 </head><body>
@@ -11,7 +11,8 @@
   <canvas id="map" width="180" height="180" aria-hidden="true"></canvas>
   <div class="h" id="spd"><span id="kmh">0</span> <small>km/h</small></div>
   <div id="nbar"><i></i></div>
-  <div id="fps"></div><div id="pop" aria-live="polite"></div>
+  <div id="dot"></div><div id="fps"></div><div id="pop" aria-live="polite"></div>
+  <div id="zone"></div>
   <div class="pad" id="LR"><span id="L">◀</span><span id="R">▶</span></div>
   <button class="pad" id="B">DRIFT<small>giữ để phanh</small></button>
   <button class="pad" id="N">NITRO</button>
@@ -19,13 +20,15 @@
   <div class="cover" id="menu" hidden>
     <h1 id="mt">Đua xe Đà Nẵng</h1>
     <ul id="help">
-      <li><b>◀ ▶</b> lái. Xe tự tăng ga.</li>
-      <li><b>DRIFT</b> giữ khi vào cua để trượt và nạp nitro. Chạm đúp để xoay 360°.</li>
+      <li><b>◀ ▶</b> lái. Cả nửa trái màn hình đều nhận, không cần chạm trúng nút. Xe tự tăng ga và tự bám đường.</li>
+      <li><b>DRIFT</b> giữ khi vào cua, xe tự trượt theo cua và nạp nitro. Chạm đúp để xoay 360°.</li>
       <li><b>NITRO</b> chạm để tăng tốc. Chạm lần nữa lúc nút sáng xanh để nitro hoàn hảo. Chạm đúp khi đầy bình để nitro sốc.</li>
+      <li>Đang nitro, drift hoặc bay mà húc xe khác là <b>hạ gục</b> và được thêm nitro.</li>
     </ul>
     <div class="row"><button id="go">Bắt đầu</button><button id="again" hidden>Chạy lại từ đầu</button></div>
     <div class="row" id="cols"></div>
-    <div class="row"><button id="mus">Nhạc: bật</button><button id="sfx">Âm thanh: bật</button><button id="q">Đồ họa: tự động</button></div>
+    <div class="row"><button id="ctl">Lái: nút bấm</button><button id="mus">Nhạc: bật</button><button id="sfx">Âm thanh: bật</button><button id="q">Đồ họa: tự động</button></div>
+    <small id="cred">Xe: “Car Concept” của Eric Chadwick, Darmstadt Graphics Group GmbH (CC BY 4.0, đã chỉnh sửa). Tiếng lốp: Tom Haigh (CC BY 3.0). Động cơ, va chạm, sóng biển, nhạc “Cyber Runner” của Ansimuz: CC0 từ OpenGameArt.</small>
   </div>
   <div class="cover" id="msg"><h1>Đua xe Đà Nẵng</h1><span id="txt">Đang tải</span><div id="bar"><i></i></div></div>
 </div>

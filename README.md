@@ -19,3 +19,9 @@ npm run build    # xuất ra dist/
 - [ ] Bước 3: va chạm giữa các xe (Rapier), hạ đối thủ, xe máy, đích
 - [ ] Bước 4: menu, garage (âm thanh `src/audio.ts`, hậu kỳ `src/post.ts`, hiệu ứng `src/fx.ts` đã có)
 - [ ] Bước 5: chơi 2 người online
+
+## Ghi chú bản đường đua mới
+
+- `src/street.ts`: xe cộ và đồ vật húc được (toán thuần, có test). `src/light.ts`: vật liệu nhẹ cho GPU điện thoại.
+- Chất lượng tự động: Android bắt đầu ở chế độ vẽ thẳng (không hậu kỳ), máy khác dùng hậu kỳ HDR; dưới 56 FPS thì tự hạ bậc.
+- Xe: `tools/blender/carconcept.py` rồi `tools/blender/pack.mjs`. Vật thể: `tools/blender/street.py`. Âm thanh: `tools/sound/build.py`. Nguồn và giấy phép: `CREDITS.md`.

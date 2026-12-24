@@ -1,5 +1,6 @@
 // Hiệu ứng gắn với xe: vệt đèn, vết lốp, vòng sóng xung kích, ánh đèn hắt xuống đường.
 import * as T from 'three';
+import { OUT } from './light.ts';
 import type { Car } from './car.ts';
 
 /** Vệt sáng kéo dài sau đèn hậu. */
@@ -8,7 +9,7 @@ export class Trail {
   constructor(private w: number) {
     this.pos = new Float32Array(this.n * 6); this.al = new Float32Array(this.n * 2); const g = new T.BufferGeometry(), ix: number[] = [];
     g.setAttribute('position', new T.BufferAttribute(this.pos, 3)); g.setAttribute('al', new T.BufferAttribute(this.al, 1)); for (let i = 0; i < this.n - 1; i++) { const a = i * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } g.setIndex(ix);
-    this.mat = new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { c: { value: new T.Color('#ff2010') } }, vertexShader: 'attribute float al;varying float a;void main(){a=al;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform vec3 c;varying float a;void main(){gl_FragColor=vec4(c*a,1.);}' });
+    this.mat = new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { c: { value: new T.Color('#ff2010') } }, vertexShader: 'attribute float al;varying float a;void main(){a=al;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform vec3 c;varying float a;void main(){gl_FragColor=vec4(c*a,1.);' + OUT + '}' });
     this.mesh = new T.Mesh(g, this.mat); this.mesh.frustumCulled = false;
   }
   clear() { this.pts.length = 0; }
