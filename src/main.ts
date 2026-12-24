@@ -1,0 +1,137 @@
+import * as T from 'three';
+import './style.css';
+import { main, cut, clamp } from './track.ts';
+import { Car, PERFECT, START, type Ev } from './car.ts';
+import { load, buildWorld, cull, sunDir } from './world.ts';
+
+const $ = (i: string) => document.getElementById(i)!;
+const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* bỏ qua */ } } };
+
+async function boot() {
+  const A = await load(f => { ($('bar').firstElementChild as HTMLElement).style.width = f * 100 + '%'; });
+  await Promise.race([document.fonts.load('italic 800 96px Saira', 'ĐÀ NẴNG'), new Promise(r => setTimeout(r, 1500))]).catch(() => {});
+  const R = new T.WebGLRenderer({ canvas: $('c') as HTMLCanvasElement, antialias: true, powerPreference: 'high-performance' });
+  R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = .95; R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap;
+  const S = new T.Scene(), cam = new T.PerspectiveCamera(62, 2, .3, 2400);
+  A.env.mapping = T.EquirectangularReflectionMapping; S.environment = new T.PMREMGenerator(R).fromEquirectangular(A.env).texture; S.environmentIntensity = .6; S.fog = new T.Fog('#d8ab95', 160, 1250);
+  const sun = new T.DirectionalLight('#ffc592', 3.4), fill = new T.HemisphereLight('#cfd9ff', '#b08a66', 1.15); S.add(sun, sun.target, fill);
+  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 10, far: 420 }); sun.shadow.bias = -.0012; sun.shadow.normalBias = .06;
+  const W = buildWorld(S, A);
+
+  /* ---------- Xe ---------- */
+  const glow = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.3, '#ffffff70'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
+  const sprite = (c: string, w: number, h: number, o: number) => { const m = new T.Sprite(new T.SpriteMaterial({ map: glow, color: c, blending: T.AdditiveBlending, transparent: true, opacity: o, depthWrite: false, fog: false, toneMapped: false })); m.scale.set(w, h, 1); return m; };
+  const me = new T.Group(), body = new T.Group(), model = A.car, wheels: T.Object3D[] = []; body.position.y = .55; model.position.y = -.55; body.add(model); me.add(body); me.rotation.order = 'YXZ'; S.add(me);
+  let paint!: T.MeshPhysicalMaterial;
+  model.traverse(o => {
+    if (o.parent === model && /^wheel/.test(o.name)) { o.rotation.order = 'YXZ'; wheels.push(o); }
+    if (!(o instanceof T.Mesh)) return; o.castShadow = true; const m = o.material as T.MeshStandardMaterial;
+    if (m.name === 'paint') { paint = new T.MeshPhysicalMaterial({ color: '#c20d12', metalness: .12, roughness: .32, clearcoat: 1, clearcoatRoughness: .04, envMapIntensity: 1.6 }); o.material = paint; }
+    if (m.name === 'glass') m.envMapIntensity = 1.4; if (m.name === 'tail') m.emissiveIntensity = 2.6;
+  });
+  const belly = new T.Mesh(new T.BoxGeometry(1.62, .05, 3.9), new T.MeshStandardMaterial({ color: '#14161a', roughness: .7 })); belly.position.set(0, .12, .05); model.add(belly);
+  const tails = [-.6, .6].map(x => { const s = sprite('#ff2a14', 1.1, .55, .5); s.position.set(x, .17, 2.4); body.add(s); return s; });
+  const blob = new T.Mesh(new T.PlaneGeometry(6, 8), new T.MeshBasicMaterial({ map: A.tex.shadow, transparent: true, depthWrite: false, color: 0, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4 })); blob.rotation.order = 'YXZ'; blob.rotation.x = -Math.PI / 2; const blobG = new T.Group(); blobG.add(blob); S.add(blobG);
+  const flame = new T.Group(), fm: T.MeshBasicMaterial[] = [];
+  for (const x of [-.2, .2]) { for (const [r, l] of [[.13, 1.9], [.06, 1.1]]) { const m = new T.MeshBasicMaterial({ transparent: true, opacity: .8, blending: T.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }), c = new T.Mesh(new T.ConeGeometry(r, l, 12, 1, true), m); c.rotation.x = Math.PI / 2; c.position.set(x, -.03, l / 2); fm.push(m); flame.add(c); } const s = sprite('#fff', 1.3, 1.3, .8); s.position.set(x, -.03, .15); flame.add(s); fm.push(s.material as any); }
+  flame.position.z = 2.33; body.add(flame);
+  const FC = ['#ffffff', '#ffb52e', '#ff7a1f', '#3da5ff', '#b06bff'];
+  const flare = sprite('#ffd9a8', 520, 520, .5); S.add(flare);
+
+  /* ---------- Hạt: khói lốp, tia lửa, bụi ---------- */
+  const NP = 140, pp = new Float32Array(NP * 3), pc = new Float32Array(NP * 4), ps = new Float32Array(NP), P = Array.from({ length: NP }, () => ({ t: 0, T: 1, v: new T.Vector3(), s: 1, g: 0, grow: 0, a: 1 })); let pi = 0;
+  const pg = new T.BufferGeometry(); pg.setAttribute('position', new T.BufferAttribute(pp, 3)); pg.setAttribute('col', new T.BufferAttribute(pc, 4)); pg.setAttribute('size', new T.BufferAttribute(ps, 1));
+  const pm = new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { map: { value: glow }, H: { value: 400 } }, vertexShader: 'attribute vec4 col;attribute float size;uniform float H;varying vec4 c;void main(){c=col;vec4 p=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;gl_PointSize=min(size*H/-p.z,H*.4);}', fragmentShader: 'uniform sampler2D map;varying vec4 c;void main(){gl_FragColor=vec4(c.rgb,c.a*texture2D(map,gl_PointCoord).a);}' });
+  const parts = new T.Points(pg, pm); parts.frustumCulled = false; S.add(parts); const cc = new T.Color();
+  const emit = (x: number, y: number, z: number, v: [number, number, number], col: string, s: number, life: number, g: number, grow: number, a: number) => { const i = pi++ % NP, p = P[i]; p.t = p.T = life; p.v.set(...v); p.s = s; p.g = g; p.grow = grow; p.a = a; pp.set([x, y, z], i * 3); cc.set(col); pc.set([cc.r, cc.g, cc.b, a], i * 4); };
+  const tickParts = (dt: number) => { P.forEach((p, i) => { if (p.t <= 0) { ps[i] = 0; pc[i * 4 + 3] = 0; return; } p.t -= dt; p.v.y -= p.g * dt; pp[i * 3] += p.v.x * dt; pp[i * 3 + 1] += p.v.y * dt; pp[i * 3 + 2] += p.v.z * dt; p.s += p.grow * dt; ps[i] = p.s; pc[i * 4 + 3] = Math.max(0, p.t / p.T) * p.a; }); for (const k of ['position', 'col', 'size']) pg.attributes[k].needsUpdate = true; };
+  /* vệt gió */
+  const NL = 50, lp = new Float32Array(NL * 6), lg = new T.BufferGeometry(); lg.setAttribute('position', new T.BufferAttribute(lp, 3)); const L0 = Array.from({ length: NL }, () => ({ a: Math.random() * Math.PI * 2, r: 3 + Math.random() * 5, z: -Math.random() * 60 })), lm = new T.LineBasicMaterial({ color: '#fff', transparent: true, opacity: 0, fog: false }), lines = new T.LineSegments(lg, lm); lines.frustumCulled = false; cam.add(lines); S.add(cam);
+
+  /* ---------- Điều khiển ---------- */
+  const car = new Car(); car.best = +(store.get('dn-best') ?? 0) || 0; const K = { l: 0, r: 0, b: 0, n: 0 }, tapped = { b: false, n: false };   // tapped: giữ lại cú chạm ngắn hơn 1 khung hình
+  const LR = $('LR'), touch = new Map<number, number>(), lrUp = () => { const v = [...touch.values()]; K.l = +v.includes(-1); K.r = +v.includes(1); $('L').classList.toggle('on', !!K.l); $('R').classList.toggle('on', !!K.r); };
+  const lrMove = (e: PointerEvent) => { const b = LR.getBoundingClientRect(); touch.set(e.pointerId, e.clientX < b.left + b.width / 2 ? -1 : 1); lrUp(); };
+  LR.onpointerdown = e => { LR.setPointerCapture(e.pointerId); lrMove(e); }; LR.onpointermove = e => { if (touch.has(e.pointerId)) lrMove(e); }; LR.onpointerup = LR.onpointercancel = e => { touch.delete(e.pointerId); lrUp(); };
+  for (const [id, k] of [['B', 'b'], ['N', 'n']] as const) { const b = $(id); b.onpointerdown = e => { b.setPointerCapture(e.pointerId); K[k] = 1; tapped[k] = true; b.classList.add('on'); }; b.onpointerup = b.onpointercancel = () => { K[k] = 0; b.classList.remove('on'); }; }
+  document.addEventListener('contextmenu', e => e.preventDefault()); document.addEventListener('gesturestart', e => e.preventDefault());
+  const KM: Record<string, keyof typeof K> = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', Space: 'b', ArrowDown: 'b', KeyS: 'b', ShiftLeft: 'n', ShiftRight: 'n', ArrowUp: 'n', KeyW: 'n' };
+  addEventListener('keydown', e => { if (e.code === 'Escape') { if (run) stop(); return; } const k = KM[e.code]; if (k && run) { K[k] = 1; e.preventDefault(); } }); addEventListener('keyup', e => { const k = KM[e.code]; if (k) K[k] = 0; }); const clear = () => { K.l = K.r = K.b = K.n = 0; touch.clear(); lrUp(); }; addEventListener('blur', clear);
+
+  /* ---------- Menu ---------- */
+  let run = false, count = 0, started = false;
+  const COL = [['#c20d12', 'Đỏ'], ['#f2a900', 'Vàng'], ['#e9edf0', 'Trắng'], ['#0c5fd0', 'Xanh dương'], ['#17181c', 'Đen']];
+  const setCol = (i: number) => { paint.color.set(COL[i][0]); store.set('dn-col', '' + i); [...$('cols').children].forEach((b, j) => b.setAttribute('aria-pressed', '' + (i === j))); };
+  COL.forEach(([c, n], i) => { const b = document.createElement('button'); b.id = 'col' + i; b.style.background = c; b.setAttribute('aria-label', 'Xe màu ' + n); b.onclick = () => setCol(i); $('cols').append(b); }); setCol(clamp(+(store.get('dn-col') ?? 0) || 0, 0, 4));
+  const stop = () => { run = false; clear(); $('mt').textContent = 'Tạm dừng'; $('go').textContent = 'Chạy tiếp'; $('again').hidden = false; $('menu').hidden = false; };
+  const go = () => {
+    $('menu').hidden = true; run = true; last = performance.now(); if (!started) { started = true; count = 3.2; }
+    if (matchMedia('(pointer:coarse)').matches && document.fullscreenEnabled && !document.fullscreenElement) $('stage').requestFullscreen().then(() => (screen.orientation as any)?.lock?.('landscape')).catch(() => {});
+  };
+  $('pause').onclick = stop; $('go').onclick = go; $('again').onclick = () => { const b = car.best; car.reset(); car.best = b; started = false; snap = true; go(); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden && run) stop(); });
+  const popup = (t: string) => { const p = $('pop'); p.textContent = t; p.style.opacity = '1'; clearTimeout(popT); popT = window.setTimeout(() => p.style.opacity = '0', 1100); }; let popT = 0;
+
+  /* ---------- Chất lượng ---------- */
+  const TIER = [{ dpr: 2, sh: true }, { dpr: 1.5, sh: true }, { dpr: 1.25, sh: true }, { dpr: 1.25, sh: false }, { dpr: 1, sh: false }], QN = ['tự động', 'đẹp', 'nhẹ']; let tier = 0, mode = clamp(+(store.get('dn-q') ?? 0) || 0, 0, 2);
+  const applyQ = () => { const t = TIER[tier]; R.setPixelRatio(Math.min(devicePixelRatio, t.dpr)); sun.castShadow = t.sh; resize(); };
+  const setMode = () => { tier = mode === 2 ? 4 : mode === 1 ? 0 : 1; $('q').textContent = 'Đồ họa: ' + QN[mode]; applyQ(); }; $('q').onclick = () => { mode = (mode + 1) % 3; store.set('dn-q', '' + mode); setMode(); draw(0); };
+  let VW = 1, VH = 1; const resize = () => { VW = $('stage').clientWidth || 1; VH = $('stage').clientHeight || 1; R.setSize(VW, VH, false); cam.aspect = VW / VH; pm.uniforms.H.value = VH * R.getPixelRatio(); };
+
+  /* ---------- Bản đồ nhỏ ---------- */
+  const mc = ($('map') as HTMLCanvasElement).getContext('2d')!, mm = (() => { const c = document.createElement('canvas'); c.width = c.height = 180; const x = c.getContext('2d')!; const line = (p: typeof main, col: string, w: number) => { x.strokeStyle = col; x.lineWidth = w; x.lineJoin = 'round'; x.beginPath(); for (let i = 0; i < p.n; i += 4) x.lineTo(...mp(p.x[i], p.z[i])); if (p.closed) x.closePath(); x.stroke(); }; line(main, '#0009', 11); line(cut, '#ffca7a', 3); line(main, '#fff', 5); const a = main.at(START); x.fillStyle = '#ff5a1f'; const q = mp(a.x, a.z); x.fillRect(q[0] - 7, q[1] - 2, 14, 4); return c; })();
+  function mp(x: number, z: number): [number, number] { return [90 + (x - 232) * .155, 90 + (z + 40) * .155]; }
+
+  /* ---------- Vòng lặp ---------- */
+  const say: Partial<Record<Ev, string>> = { roll: 'Lộn vòng!', spin: 'Xoay 360°', perfect: 'Nitro hoàn hảo!', shock: 'Nitro sốc!', bottle: '+ Nitro', cut: 'Đường tắt!' };
+  let last = 0, snap = true, cy = 0, fov = 62, shake = 0, squash = 0, roll = 0, tm = 0, camY = 0; const cp = new T.Vector3(), look = new T.Vector3();
+  function draw(dt: number) {
+    tm += dt; let left = dt;
+    if (count > 0) { const a = Math.ceil(count - .2); count -= dt; const b = Math.ceil(count - .2); if (a !== b || a === 3 && count > 3) popup(b > 0 ? '' + b : 'Chạy!'); if (b > 0) left = 0; }
+    const inp = { steer: K.r - K.l, brake: !!K.b || tapped.b, nitro: !!K.n || tapped.n }; tapped.b = tapped.n = false; const n = Math.max(1, Math.ceil(left * 120)); if (left > 0) for (let i = 0; i < n; i++) car.step(left / n, inp);
+    for (const e of car.events.splice(0)) {
+      if (say[e]) popup(say[e]!); if (e === 'land') { squash = 1; shake = .5; } if (e === 'shock') shake = .6;
+      if (e === 'wall') { shake = .7; const sd = Math.sign(car.p.d); for (let i = 0; i < 18; i++) emit(car.x - car.p.tz * sd, car.y + .4 + Math.random() * .4, car.z + car.p.tx * sd, [car.p.tx * car.v * .7 + (Math.random() - .5) * 9, Math.random() * 6, car.p.tz * car.v * .7 + (Math.random() - .5) * 9], '#ffc04a', .16, .5, 14, 0, 1); }
+      if (e === 'lap') { popup(`Vòng ${car.lap - 1}: ${fmt(car.last)}`); store.set('dn-best', '' + car.best); }
+    }
+    const h = car.heading, fx = Math.sin(h), fz = -Math.cos(h);
+    squash = Math.max(0, squash - dt * 4); shake = Math.max(0, shake - dt * 2); roll += ((car.drift ? -car.drift * .06 : car.steer * .035) - roll) * Math.min(1, dt * 7);
+    me.position.set(car.x, car.y - Math.sin(squash * Math.PI) * .07, car.z); me.rotation.set(car.pitch, -h, 0); body.rotation.z = roll - car.roll; body.position.y = .55 + (car.rolls ? Math.sin(car.air / car.airT * Math.PI) * .5 : 0);
+    for (const w of wheels) { w.rotation.x -= car.v * dt / .37; if (w.name.startsWith('wheelF')) w.rotation.y = car.drift ? car.drift * .35 : -car.steer * .3; }
+    blobG.position.set(car.x, car.p.y + .035, car.z); blobG.rotation.y = -h; (blob.material as T.MeshBasicMaterial).opacity = clamp(1 - (car.y - car.p.y) / 7, .15, 1) * (sun.castShadow ? .75 : 1);
+    tails.forEach(t => (t.material as T.SpriteMaterial).opacity = K.b ? 1 : .45);
+    flame.visible = car.boost > 0; if (car.boost) { fm.forEach((m, i) => { if (i % 3 !== 1) m.color.set(FC[car.boost]); }); const l = [0, .8, 1, 1.25, 1.8][car.boost]; flame.scale.set(1, 1, l * (1 + Math.sin(tm * 70) * .1)); }
+    // hạt
+    if (dt > 0 && left > 0) {
+      const rear = (sd: number) => [car.x - fx * 1.4 + -fz * sd * .85, car.y + .15, car.z - fz * 1.4 + fx * sd * .85] as const;
+      if (car.ground && (car.drift || car.spin > 0)) for (const sd of [-1, 1]) emit(...rear(sd), [car.p.tx * car.v * .25 + (Math.random() - .5) * 2, 1 + Math.random(), car.p.tz * car.v * .25 + (Math.random() - .5) * 2], '#efe4dc', .9, .7, 0, 3.4, .3);
+      if (car.ground && car.onDirt) emit(...rear(Math.random() < .5 ? -1 : 1), [(Math.random() - .5) * 3, 1.5, (Math.random() - .5) * 3], '#a98660', 1, .8, 0, 3.5, .34);
+    }
+    tickParts(dt);
+    W.cans.forEach((c, i) => { c.visible = car.taken[i] <= 0; c.rotation.y = tm * 2.5; c.position.y = bottlesY[i] + Math.sin(tm * 3 + i) * .12; });
+    W.rip.offset.set(tm * .012, tm * .009);
+    // camera
+    const target = car.course + car.slip * .25; if (snap) { cy = target; camY = car.y; } cy += Math.atan2(Math.sin(target - cy), Math.cos(target - cy)) * Math.min(1, dt * 6); camY += (car.y - camY) * Math.min(1, dt * (car.ground ? 16 : 7)); snap = false;
+    const port = cam.aspect < 1, bo = [0, 9, 12, 15, 22][car.boost], dist = (port ? 7.6 : 6.3) + (car.ground ? 0 : 1.2) + bo * .03, high = (port ? 2.9 : 2.15) + (car.ground ? 0 : .5); fov += ((62 + bo + (car.v - 40) * .12) - fov) * Math.min(1, dt * 3.5 || 1); cam.fov = fov + (port ? 8 : 0); cam.updateProjectionMatrix();
+    const j = shake * .12 + (car.boost === 4 ? .035 : 0); cp.set(car.x - Math.sin(cy) * dist + (Math.random() - .5) * j, camY + high + (Math.random() - .5) * j, car.z + Math.cos(cy) * dist); cam.position.copy(cp); look.set(car.x + Math.sin(cy) * 8, camY + .85 + car.pitch * 3, car.z - Math.cos(cy) * 8); cam.lookAt(look); cam.rotateZ(roll * .35);
+    lm.opacity += ((car.boost ? .1 + car.boost * .09 : 0) - lm.opacity) * Math.min(1, dt * 5); lines.visible = lm.opacity > .01; if (lines.visible) { L0.forEach((l, i) => { l.z += car.v * 1.4 * dt; if (l.z > 0) l.z -= 60; const x = Math.cos(l.a) * l.r, y = Math.sin(l.a) * l.r * .7; lp.set([x, y, l.z, x, y, l.z - 2.6], i * 6); }); lg.attributes.position.needsUpdate = true; }
+    W.dome.position.copy(cam.position); flare.position.copy(cam.position).add(new T.Vector3(Math.sin(38 * Math.PI / 180), .16, -Math.cos(38 * Math.PI / 180)).multiplyScalar(1500));
+    // bóng đổ đi theo xe, khóa theo lưới texel để khỏi rung
+    const tx = Math.round((car.x + Math.sin(cy) * 26) / 3) * 3, tz = Math.round((car.z - Math.cos(cy) * 26) / 3) * 3; sun.target.position.set(tx, car.p.y, tz); sun.position.copy(sun.target.position).addScaledVector(sunDir, 200);
+    cull(car.x, car.z); R.render(S, cam);
+    // HUD
+    $('kmh').textContent = '' + Math.round(car.v * 3.9); $('lapn').textContent = 'Vòng ' + car.lap; $('lapt').textContent = fmt(car.lapT); $('best').textContent = car.best ? 'Tốt nhất ' + fmt(car.best) : '';
+    const nb = $('nbar'); nb.className = 'b' + car.boost; (nb.firstElementChild as HTMLElement).style.transform = `scaleX(${car.nitro})`; $('N').classList.toggle('low', !car.boost && car.nitro < .08); $('N').classList.toggle('now', car.boost === 1 && car.boostT > PERFECT[0] - .03 && car.boostT < PERFECT[1]);
+    mc.clearRect(0, 0, 180, 180); mc.drawImage(mm, 0, 0); const q = mp(car.x, car.z); mc.fillStyle = '#ff5a1f'; mc.strokeStyle = '#fff'; mc.lineWidth = 3; mc.beginPath(); mc.arc(q[0], q[1], 7, 0, 7); mc.fill(); mc.stroke();
+  }
+  const bottlesY = W.cans.map(c => c.position.y);
+  new ResizeObserver(() => { resize(); draw(0); }).observe($('stage')); setMode(); draw(0); $('msg').remove(); $('menu').hidden = false;
+  let fr = 0, ac = 0, bad = 0;
+  const loop = (t: number) => {
+    requestAnimationFrame(loop); if (!run) return; const dt = (t - last) / 1000; last = t; if (dt <= 0) return; draw(Math.min(.05, dt)); fr++; ac += dt;
+    if (ac > 1) { const f = fr / ac; $('fps').textContent = Math.round(f) + ' FPS'; bad = f < 50 ? bad + 1 : 0; if (mode === 0 && bad >= 2 && tier < TIER.length - 1) { tier++; bad = 0; applyQ(); } fr = ac = 0; }
+  }; requestAnimationFrame(loop);
+  if (import.meta.env.DEV || location.hash === '#debug') (window as any).__g = { car, draw, R, S, cam, main, cut, K, setSnap: () => snap = true };
+}
+boot().catch(e => { console.error(e); const m = $('txt'); if (m) m.textContent = 'Không tải được game. Hãy tải lại trang.'; });
