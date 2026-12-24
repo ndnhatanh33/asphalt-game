@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8">
+<title>Đua xe Đà Nẵng</title>
+<meta name="claude:search" content="Bản xem thử đồ họa cho game đua xe 3D kiểu arcade như Asphalt, dựng bằng Blender và chạy trực tiếp trên trình duyệt điện thoại. Xe thể thao đỏ chạy qua cầu Rồng Đà Nẵng lúc hoàng hôn; người xem lái thử, bật nitro, đổi màu xe, đổi góc nhìn và xem FPS của máy.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@0,500;0,700;1,800&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#3a1a1c;--ink:#fff3e6;--hot:#ff5a1f}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.45 Saira,system-ui,sans-serif;display:flex;flex-direction:column}
+button{font:700 15px/1.2 Saira,system-ui,sans-serif;color:inherit;border:0;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#stage{position:relative;flex:1 1 auto;min-height:280px;overflow:hidden;background:#d99a78;touch-action:none}
+#stage:fullscreen{height:100%}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.h{position:absolute;pointer-events:none;text-shadow:0 1px 4px #0008;font:italic 800 40px/1 Saira,sans-serif;font-variant-numeric:tabular-nums}
+.h small{font-size:16px}
+#pos{left:max(16px,env(safe-area-inset-left));top:12px}#spd{right:max(16px,env(safe-area-inset-right));top:12px;text-align:right}
+#fps{position:absolute;left:0;right:0;top:14px;text-align:center;font-weight:700;font-size:14px;text-shadow:0 1px 3px #000a;pointer-events:none}
+#msg{position:absolute;inset:0;display:grid;place-content:center;gap:12px;text-align:center;background:#3a1a1c;padding:16px}
+#bar{width:min(70vw,300px);height:8px;border-radius:4px;background:#0006;overflow:hidden}#bar i{display:block;height:100%;width:0;background:var(--hot)}
+.pad{position:absolute;bottom:16px;height:64px;min-width:64px;border-radius:32px;background:#1408084d;border:2px solid #ffffff80;font-size:22px}
+.pad:active{background:#fff5}
+#L{left:max(16px,env(safe-area-inset-left))}#R{left:calc(max(16px,env(safe-area-inset-left)) + 76px)}
+#N{right:max(16px,env(safe-area-inset-right));padding:0 24px;font:italic 800 19px/1 Saira,sans-serif;background:linear-gradient(90deg,var(--hot) var(--n,100%),#1408084d var(--n,100%))}
+#bot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px}
+#bot button{min-height:44px;padding:0 14px;border-radius:10px;background:#ffffff1f}
+#cols{display:flex;gap:8px}#cols button{width:44px;padding:0;border:3px solid #ffffff40}#cols button[aria-pressed=true]{border-color:#fff}
+#bot p{margin:0;flex:1 1 260px;font-size:14px}
+@media(max-height:430px) and (orientation:landscape){#bot p{display:none}#bot{padding:4px 16px}}
+</style></head><body>
+<div id="stage"><canvas id="c" aria-label="Xe thể thao chạy trên cầu Rồng Đà Nẵng lúc hoàng hôn"></canvas>
+<div class="h" id="pos"><span id="rank">2</span><small>/2</small></div><div class="h" id="spd"><span id="kmh">0</span> <small>km/h</small></div><div id="fps"></div>
+<button class="pad" id="L" aria-label="Lái trái">◀</button><button class="pad" id="R" aria-label="Lái phải">▶</button><button class="pad" id="N">NITRO</button>
+<div id="msg"><span id="txt">Đang tải cảnh Đà Nẵng</span><div id="bar"><i></i></div></div></div>
+<div id="bot"><div id="cols"></div><button id="view">Đổi góc nhìn</button><button id="pause">Tạm dừng</button><button id="full">Toàn màn hình</button><p>Bản xem thử hình ảnh: đối thủ chỉ minh họa, chưa có vòng đua, va chạm hay chơi mạng.</p></div>
+<script type="module">
+const $=i=>document.getElementById(i),stage=$('stage');
+try{
+const T=await import('./three.module.min.js');
+const [{GLTFLoader},{RGBELoader}]=await Promise.all([import('./loaders/GLTFLoader.js'),import('./loaders/RGBELoader.js')]);
+const mg=new T.LoadingManager();let dn=0;const step=()=>{$('bar').firstChild.style.width=(++dn)/7*100+'%'};
+const wait=p=>p.then(r=>(step(),r)),gl=new GLTFLoader(mg),tl=new T.TextureLoader(mg);
+const [carG,brG,env,back,road,shad,b360]=await Promise.all([gl.loadAsync('car.glb'),gl.loadAsync('bridge.glb'),new RGBELoader(mg).loadAsync('env.hdr'),tl.loadAsync('back.jpg'),tl.loadAsync('road.jpg'),tl.loadAsync('shadow.png'),tl.loadAsync('b360.jpg')].map(wait));
+const R=new T.WebGLRenderer({canvas:$('c'),antialias:true,powerPreference:'high-performance'});R.toneMapping=T.ACESFilmicToneMapping;R.toneMappingExposure=.95;
+let dpr=Math.min(devicePixelRatio,2);const S=new T.Scene(),cam=new T.PerspectiveCamera(58,2,.1,1500);
+env.mapping=T.EquirectangularReflectionMapping;S.environment=new T.PMREMGenerator(R).fromEquirectangular(env).texture;S.environmentIntensity=.55;
+S.fog=new T.Fog('#d9a48c',90,420);
+const az=38*Math.PI/180,sun=new T.DirectionalLight('#ffc08a',3);sun.position.set(Math.sin(az)*50,22,-Math.cos(az)*50);S.add(sun);const fill=new T.DirectionalLight('#dfe4ff',2.2);fill.position.set(-10,14,30);S.add(fill);
+/* đường cong bằng vertex shader */
+const uB={value:new T.Vector2()};
+function curved(m){m.onBeforeCompile=s=>{s.uniforms.uB=uB;s.vertexShader='uniform vec2 uB;\n'+s.vertexShader.replace('#include <project_vertex>','vec4 mvPosition=modelViewMatrix*vec4(transformed,1.);float q=mvPosition.z*mvPosition.z;mvPosition.x+=uB.x*q;mvPosition.y-=uB.y*q;gl_Position=projectionMatrix*mvPosition;')};return m}
+/* phông Blender */
+back.colorSpace=T.SRGBColorSpace;back.anisotropy=4;
+const d2=Math.PI/180;b360.colorSpace=T.SRGBColorSpace;
+function sky(map,lo0,lo1,la0,la1,rad,ord){const g=new T.BufferGeometry(),p=[],u=[],ix=[],nx=64,ny=20;for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++){const lo=(lo0+(lo1-lo0)*i/nx)*d2,la=(la0+(la1-la0)*j/ny)*d2;p.push(rad*Math.sin(lo)*Math.cos(la),rad*Math.sin(la),-rad*Math.cos(lo)*Math.cos(la));u.push(i/nx,j/ny);if(i<nx&&j<ny){const a=j*(nx+1)+i;ix.push(a,a+1,a+nx+2,a,a+nx+2,a+nx+1)}}g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('uv',new T.Float32BufferAttribute(u,2));g.setIndex(ix);const m=new T.Mesh(g,new T.MeshBasicMaterial({map,side:T.DoubleSide,fog:false,toneMapped:false,depthWrite:false}));m.renderOrder=ord;m.frustumCulled=false;return m}
+const dome=new T.Group();dome.add(sky(b360,-180,180,-40,50,1100,-11),sky(back,-70,70,-12,45,1000,-10));S.add(dome);S.background=new T.Color('#7f8fae');
+/* đoạn cầu */
+const LEN=40,NUM=10,chunks=[],an=R.capabilities.getMaxAnisotropy();
+road.colorSpace=T.SRGBColorSpace;road.wrapT=T.RepeatWrapping;road.anisotropy=Math.min(8,an);
+const nc=document.createElement('canvas');nc.width=nc.height=128;{const x=nc.getContext('2d'),im=x.createImageData(128,128);for(let i=0;i<im.data.length;i+=4){im.data[i]=128+(Math.random()-.5)*110;im.data[i+1]=128+(Math.random()-.5)*110;im.data[i+2]=235;im.data[i+3]=255}x.putImageData(im,0,0)}
+const nrm=new T.CanvasTexture(nc);nrm.wrapS=nrm.wrapT=T.RepeatWrapping;nrm.repeat.set(9,24);nrm.anisotropy=4;
+const roadM=curved(new T.MeshStandardMaterial({color:0,emissive:'#ffffff',emissiveMap:road,emissiveIntensity:1.15,roughness:.42,metalness:0,normalMap:nrm,normalScale:new T.Vector2(.35,.35),envMapIntensity:.9}));
+const rg=new T.PlaneGeometry(15.2,LEN,8,20);rg.rotateX(-Math.PI/2);rg.translate(0,0,-LEN/2);
+brG.scene.traverse(o=>{if(o.isMesh){o.material=curved(o.material);o.material.side=T.DoubleSide;o.frustumCulled=false;if(o.material.name==='gold'){o.material.envMapIntensity=1.5}if(o.material.name==='lamp')o.material.emissiveIntensity=3}});
+for(let i=0;i<NUM;i++){const g=new T.Group();const add=n=>g.add(brG.scene.getObjectByName(n).clone());add('bridge');if(i===4)add('dtail');else if(i===6)add('dhead');else if(i!==5)add('dfull');const r=new T.Mesh(rg,roadM);r.position.y=.01;r.frustumCulled=false;g.add(r);g.position.z=LEN-i*LEN;S.add(g);chunks.push(g)}
+/* xe */
+const glowT=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'#fff');g.addColorStop(.25,'#ffffff80');g.addColorStop(1,'#fff0');x.fillStyle=g;x.fillRect(0,0,64,64);return new T.CanvasTexture(c)})();
+const spr=(c,s,o=1)=>{const m=new T.Sprite(new T.SpriteMaterial({map:glowT,color:c,blending:T.AdditiveBlending,transparent:true,opacity:o,depthWrite:false,fog:false,toneMapped:false}));m.scale.set(...s,1);return m};
+function mkCar(col){const g=carG.scene.clone(true),w=[];g.traverse(o=>{if(!o.isMesh)return;if(o.material.name==='paint'){o.material=new T.MeshPhysicalMaterial({name:'paint',color:col,metalness:.12,roughness:.32,clearcoat:1,clearcoatRoughness:.04,envMapIntensity:1.5});g.paint=o.material}else{o.material=o.material.clone();if(o.material.name==='tail')o.material.emissiveIntensity=2.6;if(o.material.name==='glass')o.material.envMapIntensity=1.4}});
+ g.traverse(o=>{if(/^wheel/.test(o.name)&&o.parent===g)w.push(o)});g.wheels=w;
+ const s=new T.Mesh(new T.PlaneGeometry(6,8),new T.MeshBasicMaterial({map:shad,transparent:true,depthWrite:false,color:0,toneMapped:false}));s.rotation.x=-Math.PI/2;s.position.y=.03;g.add(s);
+ for(const x of[-.6,.6]){const q=spr('#ff2a14',[1.1,.55],.55);q.position.set(x,.72,2.4);g.add(q)}return g}
+const me=mkCar('#c20d12'),foe=mkCar('#0f4fc4');S.add(me,foe);
+const fl=new T.Group();for(const x of[-.2,.2]){for(const [c,r,l] of[['#3d8bff',.12,1.7],['#d8f1ff',.06,1.0]]){const m=new T.Mesh(new T.ConeGeometry(r,l,14,1,true),new T.MeshBasicMaterial({color:c,transparent:true,opacity:.75,blending:T.AdditiveBlending,depthWrite:false,fog:false,toneMapped:false}));m.rotation.x=Math.PI/2;m.position.set(x,.52,2.35+l/2);fl.add(m)}const q=spr('#5aa8ff',[1.2,1.2],.9);q.position.set(x,.52,2.5);fl.add(q)}me.add(fl);
+const flare=spr('#ffd9a8',[300,300],.55);S.add(flare);
+/* vệt gió khi nitro */
+const ln=60,lp=new Float32Array(ln*6),lg=new T.BufferGeometry();lg.setAttribute('position',new T.BufferAttribute(lp,3));const L0=[...Array(ln)].map(()=>({a:Math.random()*Math.PI,r:4+Math.random()*7,z:-Math.random()*70}));const lines=new T.LineSegments(lg,new T.LineBasicMaterial({color:'#fff',transparent:true,opacity:0,fog:false}));lines.frustumCulled=false;S.add(lines);
+/* điều khiển */
+const COL=[['#c20d12','Đỏ'],['#f2a900','Vàng'],['#e9edf0','Trắng'],['#0c8a5c','Xanh lá'],['#17181c','Đen']];
+$('cols').innerHTML=COL.map((c,i)=>`<button id="col${i}" style="background:${c[0]}" aria-label="Xe màu ${c[1]}" aria-pressed="${!i}"></button>`).join('');
+COL.forEach((c,i)=>$('col'+i).onclick=()=>{me.paint.color.set(c[0]);COL.forEach((_,j)=>$('col'+j).setAttribute('aria-pressed',i===j));draw(0)});
+const K={};for(const [id,k] of[['L','l'],['R','r'],['N','n']]){const b=$(id);b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);K[k]=1};b.onpointerup=b.onpointercancel=()=>K[k]=0;b.oncontextmenu=e=>e.preventDefault()}
+const KM={ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r',Shift:'n'};addEventListener('keydown',e=>{if(KM[e.key])K[KM[e.key]]=1});addEventListener('keyup',e=>{if(KM[e.key])K[KM[e.key]]=0});addEventListener('blur',()=>{K.l=K.r=K.n=0});
+let run=!matchMedia('(prefers-reduced-motion:reduce)').matches;const pt=()=>$('pause').textContent=run?'Tạm dừng':'Chạy tiếp';pt();$('pause').onclick=()=>{run=!run;pt()};
+if(!document.fullscreenEnabled)$('full').hidden=true;$('full').onclick=()=>stage.requestFullscreen().catch(()=>{$('full').hidden=true});
+const V=[[0,2.15,6.6,1.0,-9],[-3.6,1.1,5.6,.75,-1.5],[3.4,1.0,-5.6,.7,0]];let view=0;$('view').onclick=()=>{view=(view+1)%V.length;cp=null;draw(0)};
+let W=1,H=1;const size=()=>{W=stage.clientWidth;H=stage.clientHeight;R.setPixelRatio(dpr);R.setSize(W,H,false);cam.aspect=W/H;draw(0)};
+let t=6,x=1.7,vx=0,v=58,ni=1,fz=-9,cp=null,fov=58;
+function draw(dt){t+=dt;const b=K.n&&ni>0&&dt>0;ni=Math.min(1,Math.max(0,ni+(b?-.3:.12)*dt));v+=((b?92:58)-v)*Math.min(1,dt*2);
+ const tn=(K.r?1:0)-(K.l?1:0),cv=Math.sin(t*.2)*.7+Math.sin(t*.09)*.3;vx+=(tn*10-vx)*Math.min(1,dt*6);x+=vx*dt;if(Math.abs(x)>6){x=Math.sign(x)*6;vx=0}
+ uB.value.set(view===2?0:cv*.0006,.00012);for(const c of chunks){c.position.z+=v*dt;if(c.position.z>LEN+20)c.position.z-=NUM*LEN}
+ me.position.x=x;me.rotation.set(0,-vx*.02-cv*.02,vx*.006);
+ fz+=((b?-5:-11)+Math.sin(t*.5)*2-fz)*Math.min(1,dt*1.2);foe.position.set(-2.3+Math.sin(t*.6)*.9,0,fz);foe.rotation.y=-Math.cos(t*.6)*.04;
+ for(const c of[me,foe])for(const w of c.wheels)w.rotation.x-=v*dt/.37;
+ fl.visible=!!b;fl.scale.z=1;lines.material.opacity+=((b?.4:0)-lines.material.opacity)*Math.min(1,dt*5);
+ L0.forEach((l,i)=>{l.z+=v*1.3*dt;if(l.z>8)l.z-=78;const X=Math.cos(l.a)*l.r+x,Y=Math.sin(l.a)*l.r*.7+.6;lp.set([X,Y,l.z,X,Y,l.z-3.2],i*6)});lg.attributes.position.needsUpdate=true;
+ const q=V[view],wide=cam.aspect<1?1.25:1;fov+=((b?72:58)-fov)*Math.min(1,dt*3||1);cam.fov=Math.min(80,fov*(cam.aspect<1.2?1.1:1));
+ cam.position.set(q[0]+x*(view?1:.82),q[1]*wide,q[2]*wide);if(b)cam.position.x+=(Math.random()-.5)*.02;cam.lookAt(x*(view?1:.75),q[3],q[4]);cam.updateProjectionMatrix();
+ dome.position.copy(cam.position);dome.rotation.y=cv*.07;const fa=az-cv*.07;flare.position.set(cam.position.x+Math.sin(fa)*800,cam.position.y+126,cam.position.z-Math.cos(fa)*800);
+ R.render(S,cam);$('kmh').textContent=Math.round(v*3.9);$('N').style.setProperty('--n',ni*100+'%')}
+const ro=new ResizeObserver(size);ro.observe(stage);size();$('msg').remove();
+let last=0,fr=0,ac=0,low=0;function loop(n){requestAnimationFrame(loop);const r=(n-last)/1000;last=n;if(!run||r>1)return;draw(Math.min(.05,r));fr++;ac+=r;if(ac>1){const f=fr/ac;$('fps').textContent=Math.round(f)+' FPS';low=f<45?low+1:0;if(low>1&&dpr>1){dpr=Math.max(1,dpr-.3);low=0;size()}fr=ac=0}}
+requestAnimationFrame(loop);
+}catch(e){console.error(e);const m=$('txt');if(m)m.textContent='Không tải được cảnh 3D. Hãy tải lại trang.'}
+</script></body></html>
