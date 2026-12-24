@@ -3,9 +3,9 @@ import { main, cut, ramps, rampHeight, bottles, clamp, wrapAngle, type Path, typ
 
 export interface Input { steer: number; brake: boolean; nitro: boolean }
 export type Boost = 0 | 1 | 2 | 3 | 4;   // 0 không, 1 vàng, 2 cam, 3 hoàn hảo, 4 sốc
-export type Ev = 'jump' | 'roll' | 'land' | 'spin' | 'wall' | 'perfect' | 'shock' | 'bottle' | 'lap' | 'cut';
-export const VMAX = 62, G = 24;
-const BOOST_V = [0, 14, 19, 24, 36], BOOST_USE = [0, .15, .21, .24, .42];
+export type Ev = 'jump' | 'roll' | 'land' | 'spin' | 'wall' | 'perfect' | 'shock' | 'bottle' | 'lap' | 'cut' | 'nitro';
+export const VMAX = 68, G = 21.5;
+const BOOST_V = [0, 17, 23, 30, 46], BOOST_USE = [0, .15, .21, .24, .42];
 export const PERFECT: [number, number] = [.45, .8];
 
 export class Car {
@@ -45,8 +45,8 @@ export class Car {
     // hướng chạy: có trợ lái theo cua, giới hạn bởi độ bám
     let w: number;
     if (!this.ground) w = c * this.v * .8 + this.steer * .3;
-    else if (this.drift) w = clamp(c * this.v * .8 + this.steer * .75 + this.drift * .2, -96 / this.v, 96 / this.v);
-    else { const cap = Math.max(46, this.v * .5) / Math.max(18, this.v); w = clamp(c * this.v * .5 + this.steer * .66, -cap, cap); }
+    else if (this.drift) w = clamp(c * this.v * .8 + this.steer * .75 + this.drift * .2, -112 / this.v, 112 / this.v);
+    else { const cap = Math.max(54, this.v * .55) / Math.max(18, this.v); w = clamp(c * this.v * .5 + this.steer * .66, -cap, cap); }
     if (!inp.steer && !this.drift) w += clamp(wrapAngle(tang - this.course), -.5, .5) * .9;   // buông tay thì xe tự thẳng dần
     this.course = tang + clamp(wrapAngle(this.course + w * dt - tang), -.95, .95);
     // di chuyển
@@ -81,7 +81,7 @@ export class Car {
     this.boostT += dt;
     if (tap) {
       if (this.boost && this.time - this.tapN < .3 && this.nitro > .93) { this.boost = 4; this.nitro = 1; this.events.push('shock'); }
-      else if (!this.boost && this.nitro > .08) { this.boost = 1; this.boostT = 0; }
+      else if (!this.boost && this.nitro > .08) { this.boost = 1; this.boostT = 0; this.events.push('nitro'); }
       else if (this.boost === 1 && this.boostT > .3) { const ok = this.boostT >= PERFECT[0] && this.boostT <= PERFECT[1]; this.boost = ok ? 3 : 2; if (ok) this.events.push('perfect'); }
       this.tapN = this.time;
     }
@@ -89,9 +89,9 @@ export class Car {
   }
   private surface(q: Proj) { const r = rampHeight(this.path, q.s, q.d); return { h: q.y + r.h, ramp: r.ramp }; }
   private launch(spin: number) {
-    this.ground = false; this.air = 0; this.vy = clamp(this.vs, 6, 17);
+    this.ground = false; this.air = 0; this.vy = clamp(this.vs * 1.06, 8, 21);
     let t = 0, y = this.y, vy = this.vy, s = this.p.s; do { t += .02; vy -= G * .02; y += vy * .02; s += this.v * .02; } while (y > this.path.at(s).y && t < 4);
-    this.airT = t; this.rolls = spin * (t > 1.7 ? 2 : 1); this.events.push(spin ? 'roll' : 'jump');
+    this.airT = t; this.rolls = spin * (t > 2 ? 2 : 1); this.events.push(spin ? 'roll' : 'jump');
   }
   /** Bám theo đường hiện tại, đổi đường ở chỗ rẽ, chặn ở lan can. */
   private follow(): Proj {

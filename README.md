@@ -17,5 +17,5 @@ npm run build    # xuất ra dist/
 - [x] Bước 1: đường đua Đà Nẵng
 - [x] Bước 2: lái, drift, nitro, bay, lộn vòng, xoay 360°
 - [ ] Bước 3: va chạm giữa các xe (Rapier), hạ đối thủ, xe máy, đích
-- [ ] Bước 4: âm thanh, hiệu ứng, menu
+- [ ] Bước 4: menu, garage (âm thanh `src/audio.ts`, hậu kỳ `src/post.ts`, hiệu ứng `src/fx.ts` đã có)
 - [ ] Bước 5: chơi 2 người online

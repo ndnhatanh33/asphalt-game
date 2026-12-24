@@ -26,7 +26,7 @@ test('đường đua hợp lệ', () => {
 test('không chạm gì vẫn chạy hết vòng', () => { const r = drive(() => ({ steer: 0, brake: false, nitro: false }), 120); console.log(r); assert.ok(r.laps.length >= 1); });
 test('bot chạy sạch, có drift và nitro', () => { const r = drive(bot(() => 0, { drift: true, nitro: true }), 130); console.log(r); assert.ok(r.laps.length >= 2); });
 test('dốc bay, lộn vòng', () => {
-  const r = drive(bot(c => { const n = ramps.filter(r => r.path === c.path && r.s0 - c.p.s > -r.len && r.s0 - c.p.s < 130)[0]; return n ? n.d : 0; }, { nitro: true, drift: true }), 100); console.log(r); assert.ok(r.ev.jump > 0 && r.ev.roll > 0); assert.ok(r.maxAir > .8 && r.maxAir < 2.6);
+  const r = drive(bot(c => { const n = ramps.filter(r => r.path === c.path && r.s0 - c.p.s > -r.len && r.s0 - c.p.s < 130)[0]; return n ? n.d : 0; }, { nitro: true, drift: true }), 100); console.log(r); assert.ok(r.ev.jump > 0 && r.ev.roll > 0); assert.ok(r.maxAir > .8 && r.maxAir < 3);
 });
 test('đi được đường tắt', () => {
   const s = main.project(205, -463).s, r = drive(bot(c => c.path === main && Math.abs(c.p.s - s) < 70 ? 30 : 0, { drift: false }), 100); console.log(r); assert.ok(r.ev.cut >= 1); assert.ok(r.laps.length >= 1);

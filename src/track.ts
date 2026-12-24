@@ -88,11 +88,12 @@ for (let i = 0; i < cut.n; i++) {               // độ cao khớp với đư�
 
 const rampAt = (path: Path, x: number, z: number, d: number, w: number, len: number, h: number, spin: -1 | 0 | 1): Ramp => ({ path, s0: path.project(x, z).s, len, d, w, h, spin });
 export const ramps: Ramp[] = [
-  rampAt(main, 0, 90, 3.4, 5, 20, 2.3, 0),
-  rampAt(main, 0, -70, -3.4, 5, 20, 2.5, 1),
-  rampAt(cut, 262, -442, 0, 7, 16, 2.0, 0),
-  rampAt(main, 450, -95, 0, 6.5, 22, 2.8, 0),
-  rampAt(main, 247, 350, -4.5, 5, 16, 1.7, -1),
+  rampAt(main, 0, 90, 3.4, 5.4, 22, 3.0, 0),
+  rampAt(main, 0, -70, -3.4, 5.4, 22, 3.2, 1),
+  rampAt(cut, 262, -442, 0, 7, 18, 2.5, 0),
+  rampAt(main, 450, -95, 0, 6.5, 24, 3.6, 0),
+  rampAt(main, 247, 350, -4.5, 5, 17, 2.2, -1),
+  rampAt(main, 460, 40, -4.5, 5.4, 20, 2.9, 1),
 ];
 /** Độ cao phần dốc tại (s,d), 0 nếu không có dốc. */
 export function rampHeight(path: Path, s: number, d: number): { h: number; ramp: Ramp | null } {
