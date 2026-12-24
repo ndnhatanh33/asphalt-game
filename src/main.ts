@@ -1,11 +1,13 @@
 import * as T from 'three';
 import './style.css';
-import { map, main, cuts, setMap, clamp, zoneAt, START, type MapId } from './track.ts';
+import { map, main, cuts, forks, setMap, clamp, zoneAt, START, type MapId } from './track.ts';
 import { MAPS, ZI } from './maps.ts';
 import { mood, MOOD_NAMES, type Mood, type MoodId } from './mood.ts';
 import { Race, LEVELS } from './race.ts';
 import { Street, dim } from './street.ts';
-import { OUT } from './light.ts';
+import { OUT, setLite } from './light.ts';
+import { Arms, ITEM, type Item } from './arms.ts';
+import { armsView } from './armsview.ts';
 import { Car, PERFECT, type Ev } from './car.ts';
 import { load, loadMap, buildWorld, streetView, rivalView, release, makeEnv, cull } from './world.ts';
 
@@ -71,9 +73,10 @@ async function boot() {
   Z.onpointerdown = e => { Z.setPointerCapture(e.pointerId); touch.set(e.pointerId, { v: 0, x0: e.clientX }); lrMove(e); }; Z.onpointermove = e => { if (touch.has(e.pointerId)) lrMove(e); }; Z.onpointerup = Z.onpointercancel = e => { touch.delete(e.pointerId); lrUp(); };
   const ctl = () => $('ctl').textContent = 'Lái: ' + (drag ? 'kéo ngón tay' : 'nút bấm'); $('ctl').onclick = () => { drag = !drag; store.set('dn-ctl', drag ? '1' : '0'); ctl(); }; ctl();
   for (const [id, k] of [['B', 'b'], ['N', 'n']] as const) { const b = $(id); b.onpointerdown = e => { b.setPointerCapture(e.pointerId); K[k] = 1; tapped[k] = true; b.classList.add('on'); }; b.onpointerup = b.onpointercancel = () => { K[k] = 0; b.classList.remove('on'); }; }
+  let shoot = false; { const b = $('F'); b.onpointerdown = e => { b.setPointerCapture(e.pointerId); shoot = true; b.classList.add('on'); }; b.onpointerup = b.onpointercancel = () => b.classList.remove('on'); }
   document.addEventListener('contextmenu', e => e.preventDefault()); document.addEventListener('gesturestart', e => e.preventDefault());
   const KM: Record<string, keyof typeof K> = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', Space: 'b', ArrowDown: 'b', KeyS: 'b', ShiftLeft: 'n', ShiftRight: 'n', ArrowUp: 'n', KeyW: 'n' };
-  addEventListener('keydown', e => { if (e.code === 'Escape') { if (run) stop(); return; } const k = KM[e.code]; if (k && run) { K[k] = 1; e.preventDefault(); } }); addEventListener('keyup', e => { const k = KM[e.code]; if (k) K[k] = 0; }); const clear = () => { K.l = K.r = K.b = K.n = 0; touch.clear(); lrUp(); }; addEventListener('blur', clear);
+  addEventListener('keydown', e => { if (e.code === 'Escape') { if (run) stop(); return; } if (run && !e.repeat && (e.code === 'KeyF' || e.code === 'KeyE' || e.code === 'Enter')) { shoot = true; e.preventDefault(); return; } const k = KM[e.code]; if (k && run) { K[k] = 1; e.preventDefault(); } }); addEventListener('keyup', e => { const k = KM[e.code]; if (k) K[k] = 0; }); const clear = () => { K.l = K.r = K.b = K.n = 0; touch.clear(); lrUp(); }; addEventListener('blur', clear);
 
   /* ---------- Lưu trữ ---------- */
   const UP = [['Tốc độ tối đa', 'top'], ['Gia tốc', 'acc'], ['Độ bám khi vào cua', 'grip'], ['Bình nitro', 'tank']] as const, MAXUP = 5, price = (l: number) => [300, 500, 800, 1200, 1800][l];
@@ -83,7 +86,7 @@ async function boot() {
   const tune = () => { car.stats = { top: save.up[0] * 1.1, acc: 1 + save.up[1] * .08, grip: 1 + save.up[2] * .035, tank: 1 + save.up[3] * .1 }; };
 
   /* ---------- Dựng màn đua ---------- */
-  let envRT: T.WebGLRenderTarget | null = null, W: ReturnType<typeof buildWorld>, street: Street, race: Race, drawStreet: ReturnType<typeof streetView>, drawRivals: ReturnType<typeof rivalView>, md: Mood, holder: T.Group | null = null, built = '', bottlesY: number[] = [];
+  let envRT: T.WebGLRenderTarget | null = null, W: ReturnType<typeof buildWorld>, street: Street, race: Race, drawStreet: ReturnType<typeof streetView>, drawRivals: ReturnType<typeof rivalView>, md: Mood, holder: T.Group | null = null, built = '', bottlesY: number[] = [], arms: Arms | null = null; const guns = armsView(S);
   const RC = ['#f2a900', '#0c5fd0', '#e9edf0', '#1f9d55', '#7a2bd0'], wait = () => new Promise<void>(r => requestAnimationFrame(() => setTimeout(r)));
   async function build() {
     const key = save.map + save.mood; if (built === key) return; $('mt').textContent = MAPS[save.map].name; $('txt').textContent = 'Đang dựng đường đua'; $('msg').hidden = false; progress(holder ? .05 : .6); await wait();
@@ -94,14 +97,16 @@ async function boot() {
     sun.color.set(md.sunCol); sun.intensity = md.sunI; fill.color.set(md.skyCol); fill.groundColor.set(md.gndCol); beam.visible = md.lamp > .5; flare.material.opacity = md.flare; flare.visible = md.flare > 0;
     W = buildWorld(holder, A, md); bottlesY = W.cans.map(c => c.position.y); street = new Street(); drawStreet = streetView(holder, A, street); drawRivals = rivalView(holder, A, RC); minimap(); applyQ(); progress(1);
   }
-  function grid() { tune(); street.reset(); race = new Race(car, save.mode ? 0 : 5, save.level, save.mode ? 99 : save.laps, street); car.best = 0; started = false; snap = true; ended = 0; combo = down = 0; trails.forEach(t => t.clear()); skids.clear(); }
+  function grid() { tune(); street.reset(); race = new Race(car, save.mode === 1 ? 0 : 5, save.level, save.mode === 1 ? 99 : save.laps, street); arms = save.mode === 2 ? new Arms(race) : null; shoot = false; gunKey = '-'; final = false; car.best = 0; started = false; snap = true; ended = 0; combo = down = 0; trails.forEach(t => t.clear()); skids.clear(); }
 
   /* ---------- Menu ---------- */
   let run = false, count = 0, started = false, ended = 0, down = 0, tab = 'race', au: Audio | null = null, ac_: AudioContext | null = null;
-  const samples = loadSamples(), show = (id: string) => { for (const q of ['menu', 'paused', 'over', 'msg']) $(q).hidden = q !== id; $('hudbox').hidden = id !== '' && id !== 'paused' && id !== 'over'; };
-  const on = { mus: store.get('dn-mus') !== '0', sfx: store.get('dn-sfx') !== '0' };
-  const vol = () => { $('mus').textContent = 'Nhạc: ' + (on.mus ? 'bật' : 'tắt'); $('sfx').textContent = 'Âm thanh: ' + (on.sfx ? 'bật' : 'tắt'); if (au) { au.mus.gain.value = on.mus ? 1.5 : 0; au.sfx.gain.value = on.sfx ? 1 : 0; } };
-  for (const k of ['mus', 'sfx'] as const) $(k).onclick = () => { on[k] = !on[k]; store.set('dn-' + k, on[k] ? '1' : '0'); vol(); }; vol();
+  const samples = loadSamples(), show = (id: string) => { for (const q of ['menu', 'paused', 'over', 'msg']) $(q).hidden = q !== id; $('hudbox').hidden = id !== '' && id !== 'paused' && id !== 'over'; vol(); };
+  const on = { mus: clamp(+(store.get('dn-mus') ?? 2) || 0, 0, 2), sfx: store.get('dn-sfx') !== '0' };
+  const vol = () => { $('mus').textContent = 'Nhạc: ' + ['tắt', 'nhỏ', 'to'][on.mus]; $('sfx').textContent = 'Âm thanh: ' + (on.sfx ? 'bật' : 'tắt'); if (au) { au.mus.gain.value = [0, .5, 1][on.mus]; au.sfx.gain.value = on.sfx && !$('hudbox').hidden ? 1 : 0; } };
+  $('mus').onclick = () => { on.mus = (on.mus + 2) % 3; store.set('dn-mus', '' + on.mus); vol(); }; $('sfx').onclick = () => { on.sfx = !on.sfx; store.set('dn-sfx', on.sfx ? '1' : '0'); vol(); }; vol();
+  // nhạc menu bật ở lần chạm đầu tiên (trình duyệt chỉ cho phát tiếng sau khi chạm)
+  $('menu').addEventListener('pointerup', () => { sound(); au?.track('m_menu'); }); let final = false; const tune2 = () => au?.track(save.mode === 2 ? 'm_arms' : 'm_' + save.map);
   const sound = () => { try { if (!ac_) { const n = navigator as any; if (n.audioSession) n.audioSession.type = 'playback'; ac_ = new AudioContext({ latencyHint: 'interactive' }); au = new Audio(ac_); vol(); samples.then(s => au!.use(s)); } ac_.resume().catch(() => {}); } catch (e) { console.warn('Không bật được âm thanh', e); } };
   const COL = [['#c20d12', 'Đỏ'], ['#f2a900', 'Vàng'], ['#e9edf0', 'Trắng'], ['#0c5fd0', 'Xanh dương'], ['#17181c', 'Đen'], ['#1f9d55', 'Xanh lá'], ['#7a2bd0', 'Tím']];
   const setCol = (i: number) => { paint.color.set(COL[i][0]); store.set('dn-col', '' + i); [...$('cols').children].forEach((b, j) => b.setAttribute('aria-pressed', '' + (i === j))); };
@@ -109,49 +114,72 @@ async function boot() {
   // chọn màn
   const cards = Object.values(MAPS).map(m => { const b = document.createElement('button'), n = document.createElement('b'), d = document.createElement('span'), t = document.createElement('small'); n.textContent = m.name; d.textContent = m.desc; b.append(n, d, t); b.id = 'm-' + m.id; b.onclick = () => { save.map = m.id; menu(); }; $('maps').append(b); return { b, t, m }; });
   const seg = (names: readonly string[], get: () => number, set: (i: number) => void, label: string) => { const g = document.createElement('div'); g.className = 'seg'; g.setAttribute('role', 'group'); g.setAttribute('aria-label', label); names.forEach((n, i) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { set(i); menu(); }; g.append(b); }); $('opts').append(g); return () => [...g.children].forEach((b, i) => b.setAttribute('aria-pressed', '' + (i === get()))); };
-  const MO = Object.keys(MOOD_NAMES) as MoodId[], segs = [seg(MO.map(m => MOOD_NAMES[m]), () => MO.indexOf(save.mood), i => { save.mood = MO[i]; }, 'Thời điểm'), seg(['Đua 5 đối thủ', 'Chạy tự do'], () => save.mode, i => { save.mode = i; }, 'Chế độ'), seg(LEVELS, () => save.level, i => { save.level = i; }, 'Độ khó'), seg(['1 vòng', '2 vòng', '3 vòng'], () => save.laps - 1, i => { save.laps = i + 1; }, 'Số vòng')];
+  const MO = Object.keys(MOOD_NAMES) as MoodId[], segs = [seg(MO.map(m => MOOD_NAMES[m]), () => MO.indexOf(save.mood), i => { save.mood = MO[i]; }, 'Thời điểm'), seg(['Đua 5 đối thủ', 'Đua vũ khí', 'Chạy tự do'], () => [0, 2, 1].indexOf(save.mode), i => { save.mode = [0, 2, 1][i]; }, 'Chế độ'), seg(LEVELS, () => save.level, i => { save.level = i; }, 'Độ khó'), seg(['1 vòng', '2 vòng', '3 vòng'], () => save.laps - 1, i => { save.laps = i + 1; }, 'Số vòng')];
   const menu = () => {
-    keep(); segs.forEach(f => f()); $('opts').children[2].toggleAttribute('hidden', !!save.mode); $('opts').children[3].toggleAttribute('hidden', !!save.mode); $('go').textContent = save.mode ? 'Chạy' : 'Đua'; $('coins').textContent = save.coins.toLocaleString('vi') + ' xu';
+    keep(); segs.forEach(f => f()); $('opts').children[2].toggleAttribute('hidden', save.mode === 1); $('opts').children[3].toggleAttribute('hidden', save.mode === 1); $('go').textContent = save.mode === 1 ? 'Chạy' : 'Đua'; $('coins').textContent = save.coins.toLocaleString('vi') + ' xu';
     for (const { b, t, m } of cards) { b.setAttribute('aria-pressed', '' + (m.id === save.map)); b.style.backgroundImage = `url(./assets/m_${m.id}_${save.mood === 'night' ? 'n' : 'd'}.jpg)`; const r = save.rank[m.id], l = save.best[m.id]; t.textContent = [r ? 'Hạng tốt nhất ' + r : '', l ? 'vòng nhanh nhất ' + fmt(l) : ''].filter(Boolean).join(', '); }
     for (const q of ['race', 'garage', 'set']) $('t-' + q).hidden = q !== tab; document.querySelectorAll<HTMLElement>('nav button').forEach(b => b.setAttribute('aria-pressed', '' + (b.dataset.tab === tab))); $('menu').classList.toggle('see', tab === 'garage');
     $('ups').replaceChildren(...UP.map(([n], i) => { const l = save.up[i], b = document.createElement('button'), s = document.createElement('span'), p = document.createElement('i'), c = document.createElement('em'); s.textContent = n; for (let k = 0; k < MAXUP; k++) { const u = document.createElement('u'); if (k < l) u.className = 'f'; p.append(u); } c.textContent = l < MAXUP ? price(l).toLocaleString('vi') + ' xu' : 'Tối đa'; b.append(s, p, c); b.id = 'up' + i; b.disabled = l >= MAXUP || save.coins < price(l); b.onclick = () => { save.coins -= price(l); save.up[i]++; tune(); menu(); }; return b; }));
   };
   document.querySelectorAll<HTMLElement>('nav button').forEach(b => { b.onclick = () => { tab = b.dataset.tab!; if (tab === 'garage') grid(); menu(); }; });
   const stop = () => { run = false; ac_?.suspend().catch(() => {}); clear(); show('paused'); };
-  const home = () => { run = false; ac_?.suspend().catch(() => {}); clear(); tab = 'race'; show('menu'); menu(); };
+  const home = () => { run = false; ac_?.resume().catch(() => {}); au?.track('m_menu'); clear(); tab = 'race'; show('menu'); menu(); };
   const go = async () => {
     sound(); if (matchMedia('(pointer:coarse)').matches && document.fullscreenEnabled && !document.fullscreenElement) $('stage').requestFullscreen().then(() => (screen.orientation as any)?.lock?.('landscape')).catch(() => {});
-    if (!started) { await build(); grid(); R.compile(S, cam); draw(0); started = true; count = 3.2; $('best').textContent = ''; }
-    show(''); resize(); run = true; last = performance.now(); frames = acc = 0;
+    if (!started) { await build(); grid(); guns.draw(arms, 0, 0, car.x, car.z); R.compile(S, cam); await calibrate(); draw(0); started = true; count = 3.2; $('best').textContent = ''; }
+    show(''); vol(); $('F').hidden = !arms; if (final) au?.track(save.mode === 2 ? 'm_arms' : 'm_' + save.map + '2'); else tune2(); resize(); run = true; last = performance.now(); frames = acc = 0;
   };
   $('pause').onclick = stop; $('go').onclick = () => { started = false; go(); }; $('cont').onclick = go; $('again').onclick = $('re').onclick = () => { started = false; go(); }; $('home').onclick = $('oh').onclick = home;
-  document.addEventListener('visibilitychange', () => { if (document.hidden && run) stop(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (run) stop(); else ac_?.suspend().catch(() => {}); } else if (!$('menu').hidden) ac_?.resume().catch(() => {}); });
   /** Về đích: bảng xếp hạng và tiền thưởng. */
   const finish = () => {
     const tb = race.table(), rk = tb.findIndex(r => r.me) + 1, k = [1, 1.4, 1.8][save.level], win = Math.round([500, 350, 250, 160, 110, 80][rk - 1] * k * (.5 + save.laps * .25) / 10) * 10, tk = down * 25; save.coins += win + tk; save.rank[save.map] = Math.min(save.rank[save.map] || 9, rk); keep();
-    $('ot').textContent = rk === 1 ? 'Về nhất!' : `Về thứ ${rk}`; $('ol').replaceChildren(...tb.map((r, i) => { const li = document.createElement('li'); if (r.me) li.className = 'me'; for (const t of ['' + (i + 1), r.name, r.time ? fmt(r.time) : 'đang chạy']) { const s = document.createElement('span'); s.textContent = t; li.append(s); } return li; })); $('ow').textContent = `+${win} xu hạng ${rk}` + (tk ? `, +${tk} xu hạ gục` : ''); run = false; clear(); ac_?.suspend().catch(() => {}); show('over');
+    $('ot').textContent = rk === 1 ? 'Về nhất!' : `Về thứ ${rk}`; $('ol').replaceChildren(...tb.map((r, i) => { const li = document.createElement('li'); if (r.me) li.className = 'me'; for (const t of ['' + (i + 1), r.name, r.time ? fmt(r.time) : 'đang chạy']) { const s = document.createElement('span'); s.textContent = t; li.append(s); } return li; })); $('ow').textContent = `+${win} xu hạng ${rk}` + (tk ? `, +${tk} xu hạ gục` : ''); run = false; clear(); show('over'); if (au) { au.sfx.gain.value = 0; au.track('m_menu'); }
   };
   const popup = (t: string) => { const p = $('pop'); p.textContent = t; p.style.opacity = '1'; clearTimeout(popT); popT = window.setTimeout(() => p.style.opacity = '0', 1100); }; let popT = 0;
 
   /* ---------- Chất lượng ---------- */
   // fx: hậu kỳ HDR đầy đủ (bloom, nhòe tốc độ). Không fx: vẽ thẳng ra màn hình, nhẹ hơn nhiều cho GPU tầm trung.
-  const TIER = [{ dpr: 2, sh: true, aa: 4, fx: true }, { dpr: 1.6, sh: true, aa: 4, fx: true }, { dpr: 1.7, sh: true, aa: 0, fx: false }, { dpr: 1.45, sh: true, aa: 0, fx: false }, { dpr: 1.25, sh: true, aa: 0, fx: false }, { dpr: 1.1, sh: false, aa: 0, fx: false }, { dpr: .9, sh: false, aa: 0, fx: false }, { dpr: .75, sh: false, aa: 0, fx: false }], QN = ['tự động', 'đẹp nhất', 'mượt nhất'];
-  const android = /Android/i.test(navigator.userAgent), AUTO = android ? 3 : 1; let tier = 0, mode = clamp(+(store.get('dn-q') ?? 0) || 0, 0, 2);
-  const applyQ = () => { const t = TIER[tier]; R.setPixelRatio(Math.min(devicePixelRatio, t.dpr)); sun.castShadow = t.sh && md.shadow; shKey = ''; resize(); };
-  const setMode = () => { tier = mode === 2 ? 5 : mode === 1 ? 0 : AUTO; $('q').textContent = 'Đồ họa: ' + QN[mode]; if (built) applyQ(); }; $('q').onclick = () => { mode = (mode + 1) % 3; store.set('dn-q', '' + mode); setMode(); }; let shKey = '';
+  // lite: mặt đường rút gọn. far: tầm vẽ. Từ bậc 3 trở xuống không có bóng đổ động nên khỏi vẽ cảnh hai lần.
+  const TIER = [{ dpr: 2, sh: true, aa: 4, fx: true, lite: false, far: 1 }, { dpr: 1.6, sh: true, aa: 4, fx: true, lite: false, far: 1 }, { dpr: 1.7, sh: true, aa: 0, fx: false, lite: false, far: 1 }, { dpr: 1.5, sh: false, aa: 0, fx: false, lite: false, far: 1 }, { dpr: 1.25, sh: false, aa: 0, fx: false, lite: false, far: .85 }, { dpr: 1.1, sh: false, aa: 0, fx: false, lite: true, far: .7 }, { dpr: .9, sh: false, aa: 0, fx: false, lite: true, far: .55 }, { dpr: .72, sh: false, aa: 0, fx: false, lite: true, far: .42 }], LAST = 7, QN = ['tự động', 'đẹp nhất', 'mượt nhất'];
+  const android = /Android/i.test(navigator.userAgent), AUTO = android ? 3 : 1; let farK = 1, tier = 0, mode = clamp(+(store.get('dn-q') ?? 0) || 0, 0, 2);
+  const applyQ = () => { const t = TIER[tier]; R.setPixelRatio(Math.min(devicePixelRatio, t.dpr)); sun.castShadow = t.sh && md.shadow; shKey = ''; setLite(t.lite); paint.clearcoat = t.lite ? 0 : 1; farK = t.far; (S.fog as T.Fog).far = md.far * (.35 + .65 * t.far); (S.fog as T.Fog).near = md.near * t.far; resize(); };
+  const setMode = () => { tier = mode === 2 ? 5 : mode === 1 ? 0 : AUTO; $('q').textContent = 'Đồ họa: ' + QN[mode]; if (built) applyQ(); }; $('q').onclick = () => { mode = (mode + 1) % 3; store.set('dn-q', '' + mode); setMode(); }; let shKey = '', lock = false;
+  /** Vẽ rồi ép GPU làm xong ngay, nên đo được đúng số ms một khung hình tốn mà không bị nhịp màn hình che mất. */
+  const px = new Uint8Array(4), sync = () => { const g = R.getContext(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); }, cost = (n = 6) => { const a: number[] = []; draw(0); sync(); draw(0); sync(); const t0 = performance.now(); for (let i = 0; i < n && performance.now() - t0 < 400; i++) { const t = performance.now(); draw(0); sync(); a.push(performance.now() - t); } return a.sort((x, y) => x - y)[a.length >> 1]; };
+  let costMs = 0, calKey = '';
+  /** Đo trước khi đua, chọn ngay bậc đủ nhanh cho 60 FPS thay vì đợi giật rồi mới hạ. */
+  async function calibrate() {
+    const key = built + VW; if (mode || lock || calKey === key) return; calKey = key; $('txt').textContent = 'Đang chỉnh đồ họa theo máy'; $('msg').hidden = false; await wait(); tier = AUTO; applyQ(); costMs = cost();
+    while (costMs > 11 && tier < LAST) { tier += costMs > 26 && tier < LAST - 1 ? 2 : 1; applyQ(); await wait(); costMs = cost(); }
+  }
   let VW = 1, VH = 1; const resize = () => { VW = $('stage').clientWidth || 1; VH = $('stage').clientHeight || 1; R.setSize(VW, VH, false); const t = TIER[tier], k = R.getPixelRatio(); if (t.fx) post.resize(VW * k, VH * k, t.aa, true); else post.resize(2, 2, 0, false); { const a = $('map').getBoundingClientRect(), b = $('stage').getBoundingClientRect(); mapBox = { x: a.left - b.left, y: a.top - b.top, k: (a.width || 120) / 180 }; } cam.aspect = VW / VH; pm.uniforms.H.value = VH * R.getPixelRatio(); };
 
   /* ---------- Bản đồ nhỏ ---------- */
   const mc = ($('map') as HTMLCanvasElement).getContext('2d')!; let mapBox = { x: 0, y: 0, k: 1 }, mk = 1, mx = 0, mz = 0; const mp = (x: number, z: number): [number, number] => [90 + (x - mx) * mk, 90 + (z - mz) * mk], dots = Array.from({ length: 6 }, () => { const i = document.createElement('i'); $('dots').append(i); return i; });
   function minimap() {
     const lo = (a: number[]) => Math.min(...a), hi = (a: number[]) => Math.max(...a); mx = (lo(main.x) + hi(main.x)) / 2; mz = (lo(main.z) + hi(main.z)) / 2; mk = 162 / Math.max(hi(main.x) - lo(main.x), hi(main.z) - lo(main.z)); mc.clearRect(0, 0, 180, 180);
-    const line = (p: typeof main, col: string, w: number) => { mc.strokeStyle = col; mc.lineWidth = w; mc.lineJoin = 'round'; mc.beginPath(); for (let i = 0; i < p.n; i += 4) mc.lineTo(...mp(p.x[i], p.z[i])); if (p.closed) mc.closePath(); mc.stroke(); }; line(main, '#0009', 11); cuts.forEach(c => line(c, '#ffca7a', 3)); line(main, '#fff', 5); const a = main.at(START), q = mp(a.x, a.z); mc.fillStyle = '#ff5a1f'; mc.fillRect(q[0] - 7, q[1] - 2, 14, 4);
+    const line = (p: typeof main, col: string, w: number) => { mc.strokeStyle = col; mc.lineWidth = w; mc.lineJoin = 'round'; mc.beginPath(); for (let i = 0; i < p.n; i += 4) mc.lineTo(...mp(p.x[i], p.z[i])); if (p.closed) mc.closePath(); mc.stroke(); }; line(main, '#0009', 11); cuts.forEach((c, i) => line(c, '#ffca7a', forks[i].wide ? 5 : 3)); line(main, '#fff', 5); const a = main.at(START), q = mp(a.x, a.z); mc.fillStyle = '#ff5a1f'; mc.fillRect(q[0] - 7, q[1] - 2, 14, 4);
   }
   // chỉ ghi vào HUD khi chữ thật sự đổi để trình duyệt khỏi dàn trang lại mỗi khung hình
   const shown: Record<string, string> = {}, put = (id: string, t: string) => { if (shown[id] !== t) { shown[id] = t; $(id).textContent = t; } }; let hud = 0;
 
   /* ---------- Vòng lặp ---------- */
-  const say: Partial<Record<Ev, string>> = { roll: 'Lộn vòng!', spin: 'Xoay 360°', perfect: 'Nitro hoàn hảo!', shock: 'Nitro sốc!', bottle: '+ Nitro', near: 'Suýt chạm! + Nitro', wreck: 'Nát xe!' };
+  const say: Partial<Record<Ev, string>> = { roll: 'Lộn vòng!', spin: 'Xoay 360°', perfect: 'Nitro hoàn hảo!', shock: 'Nitro sốc!', bottle: '+ Nitro', near: 'Suýt chạm! + Nitro', wreck: 'Nát xe!', blast: 'Trúng đạn!', block: 'Khiên đỡ được!' };
+  const SVG: Record<Item, string> = { gun: '<path d="M4 18h26l3-4h11v7H31l-4 5h-7l-3 12H8l3-14H4z"/>', missile: '<path d="M40 6c-12 0-20 6-26 15L6 23l7 5-2 5 5 5 5-2 5 7 2-9c9-6 13-15 12-28zM10 35l-6 9 9-6z"/>', rocket: '<path d="M6 10h24l8 4-8 4H6l4-4zM6 21h24l8 4-8 4H6l4-4zM6 32h24l8 4-8 4H6l4-4z"/>', mine: '<path d="M21 4h6v6l7 3 5-4 4 4-5 5 2 6h6v6h-6l-2 6 5 5-4 4-5-4-7 3v6h-6v-6l-7-3-5 4-4-4 5-5-2-6H2v-6h6l2-6-5-5 4-4 5 4 7-3z"/>', shield: '<path d="M24 3l18 6v14c0 11-8 18-18 22C14 41 6 34 6 23V9z"/>' }; let gunKey = '-';
+  /** Mọi thứ nhìn thấy, nghe thấy của vũ khí. */
+  function armsFx(ar: Arms, dt: number) {
+    for (const f of ar.fx.splice(0)) {
+      const D = Math.hypot(f.x - car.x, f.z - car.z), mine = f.car === car, name = f.to === car ? 'Bạn' : race.rivals.find(r => r.car === f.to)?.name ?? '';
+      if (f.e === 'pick') { if (mine) { au?.play('pick'); buzz(15); } } else if (f.e === 'gun') { guns.ray(f.x, f.y, f.z, f.tx!, f.ty!, f.tz!); if (D < 90) au?.play('gun', clamp(1 - D / 90, .15, 1)); if (mine) kick = Math.max(kick, .06); if (f.to && D < 140) for (let i = 0; i < 2; i++) emit(f.tx!, f.ty!, f.tz!, [(Math.random() - .5) * 9, Math.random() * 5, (Math.random() - .5) * 9], '#ffd98a', .18, .35, 14, 0, 1); }
+      else if (f.e === 'warn') { if (f.to === car) { popup('Tên lửa đang tới!'); au?.play('warn'); buzz(120); } } else if (f.e === 'miss') { if (f.to === car) popup('Né được!'); }
+      else if (f.e === 'boom') { if (D < 320) { guns.burst(f.x, f.y + .4, f.z, 5.5); for (let i = 0; i < 26; i++) emit(f.x, f.y + .5, f.z, [(Math.random() - .5) * 22, Math.random() * 13, (Math.random() - .5) * 22], ['#ffb040', '#ffd98a', '#ff6a1a'][i % 3], .32, .8, 16, 0, 1); for (let i = 0; i < 8; i++) emit(f.x, f.y + 1, f.z, [(Math.random() - .5) * 7, 2 + Math.random() * 3, (Math.random() - .5) * 7], '#2f2a28', 2, 1.4, 0, 5.5, .55); } if (D < 150) { au?.play('boom', clamp(1 - D / 150, .1, 1)); shake = Math.max(shake, clamp(1.4 - D / 40, 0, 1.2)); } }
+      else if (f.e === 'hit' || f.e === 'kill') { if (mine && f.to !== car) { popup((f.e === 'kill' ? 'Hạ gục ' : 'Trúng ') + name + '!'); if (f.e === 'kill') { down++; au?.play('takedown'); } } } else if (D < 90) au?.play(f.e, clamp(1 - D / 90, .15, 1));
+    }
+    for (const q of ar.shots) if (Math.random() < dt * 60) emit(q.x - Math.sin(q.h) * 2, q.y, q.z + Math.cos(q.h) * 2, [(Math.random() - .5) * 2, .6, (Math.random() - .5) * 2], '#d8d4d0', .5, .7, 0, 3, .4);
+    const it = ar.items(car), k = (ar.firing(car) ? 'x' : '') + it.join(); if (k !== gunKey) { gunKey = k; const b = $('F'); b.classList.toggle('low', !it.length); b.innerHTML = it.length ? `<svg viewBox="0 0 48 48" aria-hidden="true">${SVG[it[0]]}</svg><small>${ITEM[it[0]]}</small>` + (it[1] ? `<svg class="nx" viewBox="0 0 48 48" aria-hidden="true">${SVG[it[1]]}</svg>` : '') : `<small>${ar.firing(car) ? 'Đang bắn' : 'Chưa có vũ khí'}</small>`; }
+    const th = ar.threat(car); put('warn', th < 400 ? `Tên lửa cách ${Math.round(th / 10) * 10} m` : '');
+  }
   let garage = false, combo = 0, comboT = 0, ts = 1, slow = 0, kick = 0, dist_ = 0, blurV = 0, side = 0, last = 0, snap = true, cy = 0, fov = 66, shake = 0, squash = 0, roll = 0, tm = 0, camY = 0; const sunV = new T.Vector3(); let stats = { calls: 0, triangles: 0 }; const cp = new T.Vector3(), look = new T.Vector3();
   const boom = (c: Car, k: number) => { for (let i = 0; i < k; i++) { emit(c.x, c.y + .6, c.z, [c.p.tx * c.v * .6 + (Math.random() - .5) * 13, Math.random() * 7, c.p.tz * c.v * .6 + (Math.random() - .5) * 13], ['#ffb040', '#ffd98a', '#8a8f98'][i % 3], .22, .7, 15, 0, 1); if (i % 4 === 0 && k > 5) emit(c.x, c.y + .7, c.z, [c.p.tx * c.v * .5 + (Math.random() - .5) * 5, 2, c.p.tz * c.v * .5 + (Math.random() - .5) * 5], '#3a3634', 1.5, 1.2, 0, 5, .5); } };
   function draw(dt: number) {
@@ -159,9 +187,11 @@ async function boot() {
     // quay chậm rất ngắn khi vừa rời dốc (chơi mạng sẽ tắt phần này)
     slow = Math.max(0, slow - real); ts += ((slow > 0 ? .45 : 1) - ts) * Math.min(1, real * (slow > 0 ? 14 : 6)); dt *= ts; let left = dt;
     if (count > 0) { const a = Math.ceil(count - .2); count -= dt; const b = Math.ceil(count - .2); if (a !== b || a === 3 && count > 3) { popup(b > 0 ? '' + b : 'Chạy!'); au?.play(b > 0 ? 'count' : 'start'); } if (b > 0) left = 0; }
-    const inp = { steer: clamp(K.r - K.l + an, -1, 1), brake: !!K.b || tapped.b, nitro: !!K.n || tapped.n }; tapped.b = tapped.n = false; const n = Math.max(1, Math.ceil(left * 120)); if (left > 0) { for (let i = 0; i < n; i++) car.step(left / n, ended ? { steer: 0, brake: false, nitro: false } : inp); const m = Math.ceil(left * 60 - .01) || 1, rv = race.rivals.map(r => r.car); for (let i = 0; i < m; i++) { race.step(left / m); street.step(left / m, car, rv); } for (const c of rv) { if (c.events.includes('wreck')) boom(c, 10); c.events.length = 0; } }
+    const inp = { steer: clamp(K.r - K.l + an, -1, 1), brake: !!K.b || tapped.b, nitro: !!K.n || tapped.n }; tapped.b = tapped.n = false; const n = Math.max(1, Math.ceil(left * 120)); if (left > 0) { for (let i = 0; i < n; i++) car.step(left / n, ended ? { steer: 0, brake: false, nitro: false } : inp); const m = Math.ceil(left * 60 - .01) || 1, rv = race.rivals.map(r => r.car); for (let i = 0; i < m; i++) { race.step(left / m); street.step(left / m, car, rv); arms?.step(left / m); } if (shoot && arms && !ended) arms.fire(car); shoot = false; for (const c of rv) { if (c.events.includes('wreck')) boom(c, 10); c.events.length = 0; } }
+    if (arms) armsFx(arms, dt); guns.draw(arms, tm, dt, car.x, car.z);
+    if (!final && save.mode !== 1 && race.t > 3 && car.prog > main.length * (save.laps - (save.laps > 1 ? 1 : .4))) { final = true; if (save.laps > 1) popup('Vòng cuối!'); if (save.map !== 'dl' && save.mode === 0) au?.track(`m_${save.map}2`); }   // vòng cuối: nhạc dồn dập hơn
     for (const e of car.events.splice(0)) {
-      if (say[e]) popup(say[e]!); au?.play(e); if (e === 'cut') popup(map.cutNames[cuts.indexOf(car.path)] ?? 'Đường tắt!');
+      if (say[e]) popup(say[e]!); au?.play(e); if (e === 'cut') { const f = forks[cuts.indexOf(car.path)]; if (f) popup(f.wide ? 'Rẽ ' + f.name : 'Đường tắt: ' + f.name); } if (e === 'blast') { shake = 1.5; slow = Math.max(slow, .25); buzz(120); boom(car, 16); }
       if (e === 'takedown') { combo++; down++; popup(combo > 1 ? `Hạ gục x${combo}!` : 'Hạ gục!'); comboT = 5; shake = .8; slow = Math.max(slow, .16); kick = Math.max(kick, .5); buzz(45); } if (e === 'crash') { popup('Va chạm!'); shake = 1.3; slow = Math.max(slow, .22); buzz(80); } if (e === 'bump') { shake = Math.max(shake, .5); buzz(25); boom(car, 5); } if (e === 'wreck') { shake = 1.6; slow = .7; buzz(200); boom(car, 40); } if (e === 'respawn') snap = true; if (e === 'wall') buzz(30); if (e === 'land') buzz(20); if (e === 'smash') shake = Math.max(shake, .22);
       if (e === 'land') { squash = 1; shake = .7; for (let i = 0; i < 26; i++) { const a = Math.random() * 6.3; emit(car.x + Math.cos(a) * 1.2, car.y + .15, car.z + Math.sin(a) * 1.8, [Math.cos(a) * 5 + car.p.tx * car.v * .45, .6 + Math.random() * 1.6, Math.sin(a) * 5 + car.p.tz * car.v * .45], '#d9cbbf', 1, .7, 0, 4.5, .3); if (i < 14) emit(car.x + (Math.random() - .5) * 1.6, car.y + .1, car.z, [car.p.tx * car.v * .6 + (Math.random() - .5) * 12, 1 + Math.random() * 5, car.p.tz * car.v * .6 + (Math.random() - .5) * 12], '#ffb040', .2, .55, 14, 0, 1); } }
       if (e === 'jump' || e === 'roll') { slow = e === 'roll' ? .55 : .28; side = e === 'roll' ? (Math.sign(car.rolls) || 1) : 0; }
@@ -175,20 +205,20 @@ async function boot() {
     for (const q of street.hits.splice(0)) { const big = q.k === 'sedan' || q.k === 'van' || q.k === 'bus', C: Record<string, string[]> = { crate: ['#b07a42', '#7c5228'], stall: ['#ff8a2a', '#d02a20', '#ffc12e'], cone: ['#ff6a1a'], barrel: ['#ff6a1a', '#f4f1ea'], umb: ['#d02a20', '#f4f1ea'], barrier: ['#d02a20', '#f4f1ea'] }, c = C[q.k] ?? ['#ffb040', '#ffd98a', '#8a8f98']; for (let i = 0; i < (big ? 34 : 9); i++) emit(q.x, q.y, q.z, [car.p.tx * car.v * .7 + (Math.random() - .5) * 14, Math.random() * 8, car.p.tz * car.v * .7 + (Math.random() - .5) * 14], c[i % c.length], big ? .3 : .24, .7, 16, 0, 1); if (big) for (let i = 0; i < 8; i++) emit(q.x, q.y, q.z, [car.p.tx * car.v * .5 + (Math.random() - .5) * 6, 2, car.p.tz * car.v * .5 + (Math.random() - .5) * 6], '#6a6460', 1.4, .9, 0, 5, .35); }
     comboT -= dt; if (comboT < 0) combo = 0;
     const h = car.heading, fx = Math.sin(h), fz = -Math.cos(h);
-    squash = Math.max(0, squash - dt * 4); shake = Math.max(0, shake - dt * 2); roll += ((car.drift ? -car.drift * .06 : car.steer * .035) - roll) * Math.min(1, dt * 7);
-    me.position.set(car.x, car.y - Math.sin(squash * Math.PI) * .07, car.z); me.rotation.set(car.pitch, -h, 0); body.rotation.z = roll - car.roll + car.jolt + (car.wreck > 0 ? Math.sin(car.wreck * 11) * .16 : 0); me.visible = !(car.inv > 0 && Math.sin(tm * 40) > .3); body.position.y = .55 + (car.rolls ? Math.sin(car.air / car.airT * Math.PI) * .5 : 0);
+    squash = Math.max(0, squash - dt * 4); shake = Math.max(0, shake - dt * 2); roll += ((car.drift ? -car.drift * .05 : 0) - roll) * Math.min(1, dt * 7);
+    me.position.set(car.x, car.y - Math.sin(squash * Math.PI) * .07, car.z); me.rotation.set(car.pitch, -h, 0); body.rotation.x = car.bp; body.rotation.z = roll + car.br - car.roll + car.jolt + (car.wreck > 0 ? Math.sin(car.wreck * 11) * .16 : 0); me.visible = !(car.inv > 0 && Math.sin(tm * 40) > .3); body.position.y = .55 + car.bh * .5 + (car.rolls ? Math.sin(car.air / car.airT * Math.PI) * .5 : 0);
     for (const w of wheels) { w.rotation.x -= car.v * dt / .384; if (w.name.startsWith('wheelF')) w.rotation.y = car.drift ? car.drift * .35 : -car.steer * .3; }
     blobG.position.set(car.x, car.p.y + .035, car.z); blobG.rotation.y = -h; (blob.material as T.MeshBasicMaterial).opacity = clamp(1 - (car.y - car.p.y) / 7, .15, 1) * (sun.castShadow ? .75 : md.shadow ? 1 : .7);
     tails.forEach(t => (t.material as T.SpriteMaterial).opacity = K.b ? 1 : .45);
     flame.visible = car.boost > 0; if (car.boost) { fm.forEach((m, i) => { if (i % 3 !== 1) m.color.copy(FC[car.boost]); }); const l = [0, .95, 1.2, 1.55, 2.3][car.boost]; flame.scale.set(1, 1, l * (1 + Math.sin(tm * 70) * .1)); }
     gloss.uS.value += car.v * dt; gloss.uF.value.set(fx, 0, fz);
     { const m = pool.material as T.MeshBasicMaterial, d = clamp(1 - (car.y - car.p.y) / 5, 0, 1); if (car.boost) m.color.copy(FC[car.boost]).multiplyScalar(.07 * d * (.85 + .15 * Math.sin(tm * 60))); else m.color.setRGB(.09 * d * (K.b ? 2 : 1), .01 * d, .006 * d); }
-    if (dt > 0) { const a = car.boost ? 1 : 0, rx = -fz, rz = fx, o = new T.Vector3(); trails.forEach((t, i) => { o.set(i ? .82 : -.82, .2, 1.98); body.updateWorldMatrix(true, false); body.localToWorld(o); t.mat.uniforms.c.value.copy(car.boost > 2 ? FC[car.boost] : FC[2]).multiplyScalar(car.boost ? .3 : .16); t.push(o.x, o.y, o.z, rx, rz, a); }); skids.add(car, car.ground && !car.onDirt && (!!car.drift || car.spin > 0), h); }
+    if (dt > 0) { const a = car.boost ? 1 : 0, rx = -fz, rz = fx, o = new T.Vector3(); trails.forEach((t, i) => { o.set(i ? .82 : -.82, .2, 1.98); body.updateWorldMatrix(true, false); body.localToWorld(o); t.mat.uniforms.c.value.copy(car.boost > 2 ? FC[car.boost] : FC[2]).multiplyScalar(car.boost ? .3 : .16); t.push(o.x, o.y, o.z, rx, rz, a); }); skids.add(car, car.ground && !car.onDirt && (!!car.drift || car.spin > 0 || car.over > .35 || Math.abs(car.yaw) > .15), h); }
     ringT = Math.max(0, ringT - dt * 1.7); ring.visible = ringT > 0; if (ringT > 0) { const k = 1 - ringT; ring.position.set(car.x - fx * (2.5 - k * 3), car.y + .7, car.z - fz * (2.5 - k * 3)); ring.rotation.y = -h; ring.scale.setScalar(.6 + k * 9); (ring.material as T.MeshBasicMaterial).color.copy(ringC).multiplyScalar(ringT * ringT); }
     // hạt
     if (dt > 0 && left > 0) {
       const rear = (sd: number) => [car.x - fx * 1.4 + -fz * sd * .85, car.y + .15, car.z - fz * 1.4 + fx * sd * .85] as const;
-      if (car.ground && (car.drift || car.spin > 0)) for (const sd of [-1, 1]) emit(...rear(sd), [car.p.tx * car.v * .25 + (Math.random() - .5) * 2, 1 + Math.random(), car.p.tz * car.v * .25 + (Math.random() - .5) * 2], '#efe4dc', .9, .7, 0, 3.4, .3);
+      if (car.ground && (car.drift || car.spin > 0 || car.over > .5 || Math.abs(car.yaw) > .25)) for (const sd of [-1, 1]) emit(...rear(sd), [car.p.tx * car.v * .25 + (Math.random() - .5) * 2, 1 + Math.random(), car.p.tz * car.v * .25 + (Math.random() - .5) * 2], '#efe4dc', .9, .7, 0, 3.4, .3);
       if (car.boost && Math.random() < .8) { const c = FC[car.boost], q = Math.max(c.r, c.g, c.b); emit(car.x - fx * 2.4, car.y + .5, car.z - fz * 2.4, [car.p.tx * car.v * .55 + (Math.random() - .5) * 7, (Math.random() - .3) * 5, car.p.tz * car.v * .55 + (Math.random() - .5) * 7], '#' + new T.Color(c.r / q, c.g / q, c.b / q).getHexString(), .22, .45, 5, 0, 1); }
       if (car.ground && car.onDirt) emit(...rear(Math.random() < .5 ? -1 : 1), [(Math.random() - .5) * 3, 1.5, (Math.random() - .5) * 3], '#a98660', 1, .8, 0, 3.5, .34);
     }
@@ -205,27 +235,35 @@ async function boot() {
     if (beam.visible) { beam.position.set(car.x + fx * 1.6, car.y + 1.3, car.z + fz * 1.6); beam.target.position.set(car.x + fx * 34, car.y - .6, car.z + fz * 34); beam.target.updateMatrixWorld(); }
     // bóng đổ đi theo xe, khóa theo lưới texel để khỏi rung
     const tx = Math.round((car.x + Math.sin(cy) * 34) / 14) * 14, tz = Math.round((car.z - Math.cos(cy) * 34) / 14) * 14; if (shKey !== tx + ',' + tz) { shKey = tx + ',' + tz; sun.target.position.set(tx, Math.round(car.p.y), tz); sun.position.copy(sun.target.position).addScaledVector(md.sun, 200); sun.shadow.needsUpdate = true; }
-    cull(car.x, car.z); drawRivals(garage ? [] : race.rivals.map(r => r.car), tm); drawStreet(car.x, car.z, Math.sin(cy), -Math.cos(cy)); const dk = car.path === main ? dim(car.p.s) : 0; paint.envMapIntensity = 1.25 - .95 * dk; gloss.uA.value = 1 + 2.4 * dk; fill.intensity = md.hemI * (1 - .4 * dk); flare.visible = md.flare > 0 && dk < .5;
+    cull(car.x, car.z, farK); drawRivals(garage ? [] : race.rivals.map(r => r.car), tm); drawStreet(car.x, car.z, Math.sin(cy), -Math.cos(cy)); const dk = car.path === main ? dim(car.p.s) : 0; paint.envMapIntensity = 1.25 - .95 * dk; gloss.uA.value = 1 + 2.4 * dk; fill.intensity = md.hemI * (1 - .4 * dk); flare.visible = md.flare > 0 && dk < .5;
     const U = post.u; U.time.value = tm % 10; blurV += ((car.boost ? .07 + car.boost * .035 : clamp((car.v - 50) / 400, 0, .05)) + kick * .06 - blurV) * Math.min(1, real * 5 || 1); U.blur.value = blurV; U.ca.value = (car.boost > 2 ? .005 : car.boost ? .0025 : 0) + kick * .004; U.flash.value.multiplyScalar(Math.exp(-real * 5)); U.wob.value = Math.max(0, U.wob.value - real * 1.6);
     const sv = sunV.copy(md.low).multiplyScalar(1500).add(cam.position).project(cam); U.sun.value.set(sv.x * .5 + .5, sv.y * .5 + .5, sv.z < 1 && Math.abs(sv.x) < 1.5 && Math.abs(sv.y) < 1.5 ? clamp(1.5 - Math.max(Math.abs(sv.x), Math.abs(sv.y)), 0, 1) * (md.id === 'dusk' ? 1 : md.id === 'day' ? .35 : 0) : 0);
     if (TIER[tier].fx) stats = post.render(S, cam); else { R.setRenderTarget(null); R.render(S, cam); stats = { calls: R.info.render.calls, triangles: R.info.render.triangles }; }
-    const zi = ZI[car.path === main ? zoneAt(car.p.s) : map.id === 'dn' && car.path === cuts[1] ? 'biển' : 'rừng']; if (au && real > 0) au.update({ v: count > .2 ? 0 : car.v, boost: car.boost, drift: !!car.drift, spin: car.spin > 0 || car.wreck > 0, ground: car.ground, brake: !!K.b, dirt: car.onDirt, sea: zi.water ?? 0, city: zi.city ? 1 : 0, forest: zi.green ? 1 : 0 }, real);
+    const zi = ZI[car.path === main ? zoneAt(car.p.s) : map.id === 'dn' && car.path === cuts[1] ? 'biển' : 'rừng']; if (au && real > 0) au.update({ v: count > .2 ? 0 : car.v, boost: car.boost, drift: !!car.drift || car.over > .25 || Math.abs(car.yaw) > .2, spin: car.spin > 0 || car.wreck > 0, ground: car.ground, brake: !!K.b, dirt: car.onDirt, sea: zi.water ?? 0, city: zi.city ? 1 : 0, forest: zi.green ? 1 : 0 }, real);
     // HUD
-    hud -= real; if (hud <= 0) { hud = .08; put('kmh', '' + Math.round(car.v * 3.9)); put('rank', save.mode ? '' : `${race.rank}/${race.rivals.length + 1}`); put('lapn', save.mode ? 'Vòng ' + car.lap : `Vòng ${Math.min(car.lap, save.laps)}/${save.laps}`); put('lapt', fmt(save.mode ? car.lapT : race.done || race.t)); put('best', save.mode && save.best[save.map] ? 'Tốt nhất ' + fmt(save.best[save.map]) : ''); ($('dbar').firstElementChild as HTMLElement).style.transform = `scaleX(${car.dmg.toFixed(2)})`; }
+    hud -= real; if (hud <= 0) { hud = .08; put('kmh', '' + Math.round(car.v * 3.9)); put('rank', save.mode === 1 ? '' : `${race.rank}/${race.rivals.length + 1}`); put('lapn', save.mode === 1 ? 'Vòng ' + car.lap : `Vòng ${Math.min(car.lap, save.laps)}/${save.laps}`); put('lapt', fmt(save.mode === 1 ? car.lapT : race.done || race.t)); put('best', save.mode === 1 && save.best[save.map] ? 'Tốt nhất ' + fmt(save.best[save.map]) : ''); ($('dbar').firstElementChild as HTMLElement).style.transform = `scaleX(${car.dmg.toFixed(2)})`; }
     const nb = $('nbar'); if (nb.className !== 'b' + car.boost) nb.className = 'b' + car.boost; (nb.firstElementChild as HTMLElement).style.transform = `scaleX(${car.nitro})`; $('N').classList.toggle('low', !car.boost && car.nitro < .08); $('N').classList.toggle('now', car.boost === 1 && car.boostT > PERFECT[0] - .03 && car.boostT < PERFECT[1]);
     dots.forEach((e, i) => { const c = i ? race.rivals[i - 1]?.car : car; if (!c) { e.style.transform = 'translate(-99px,0)'; return; } const q = mp(c.x, c.z); e.style.transform = `translate(${(mapBox.x + q[0] * mapBox.k).toFixed(1)}px,${(mapBox.y + q[1] * mapBox.k).toFixed(1)}px)`; });
   }
   new ResizeObserver(() => { if (!built) return; resize(); if (!run) draw(0); }).observe($('stage')); setMode(); await build(); grid(); draw(0); show('menu'); menu();
-  // Vẽ theo mọi nhịp màn hình, không giới hạn. Lúc ở menu (không vẽ gì) đo nhịp gốc: nếu trình duyệt đã khóa 30 thì hạ đồ họa cũng vô ích.
-  let frames = 0, acc = 0, bad = 0, pt = 0, native = 0, before = 0, from = -1, dull = 0, lock = false; const iv: number[] = [];
+  // Vẽ theo mọi nhịp màn hình, không giới hạn. Dưới 57 FPS thì hạ dần tới bậc nhẹ nhất; chỉ khi hạ hết cỡ mà không nhanh hơn chút nào mới kết luận máy hoặc trình duyệt khóa nhịp.
+  let frames = 0, acc = 0, bad = 0, pt = 0, from = -1, base = 0, capped = false;
   const loop = (t: number) => {
     requestAnimationFrame(loop); const gap = t - pt; pt = t;
-    if (!run) { if (tab === 'garage' && !$('menu').hidden) { garage = true; draw(Math.min(.05, gap / 1000)); garage = false; return; } iv.push(gap); if (iv.length > 40) { iv.shift(); native = 1000 / Math.max(1, [...iv].sort((a, b) => a - b)[20]); } return; }
+    if (!run) { if (tab === 'garage' && !$('menu').hidden) { garage = true; draw(Math.min(.05, gap / 1000)); garage = false; } return; }
     const dt = (t - last) / 1000; last = t; if (dt <= 0) return; draw(Math.min(.05, dt)); frames++; acc += dt;
-    if (acc < 1) return; const f = frames / acc, held = native > 0 && native < 40; put('fps', Math.round(f) + ' FPS' + (held ? ', trình duyệt đang khóa 30 (tắt tiết kiệm pin)' : '')); frames = acc = 0; if (mode || lock || held) return;
-    if (before) { dull = f < before * 1.08 ? dull + 1 : 0; before = 0; if (dull >= 2) { tier = from; lock = true; applyQ(); return; } }   // hạ hai lần không nhanh hơn: không phải do GPU, trả lại hình đẹp
-    bad = f < 42 ? bad + 2 : f < 57 ? bad + 1 : 0; if (bad >= 2 && tier < TIER.length - 1) { if (from < 0 || !dull) from = tier; before = f; tier += f < 34 && tier < TIER.length - 2 ? 2 : 1; bad = -1; applyQ(); }
+    if (acc < 1) return; const f = frames / acc; put('fps', Math.round(f) + ' FPS' + (capped && f < 57 ? ` (máy khóa nhịp, 1 khung chỉ tốn ${costMs.toFixed(0)} ms)` : '')); frames = acc = 0; if (mode || lock) return;
+    if (f >= 57) { bad = 0; from = -1; return; } bad += f < 42 ? 2 : 1; if (bad < 2) return; bad = -1; if (from < 0) { from = tier; base = f; }
+    if (tier < LAST) { tier += f < 34 && tier < LAST - 1 ? 2 : 1; applyQ(); } else { lock = true; if (f < base * 1.12 && costMs && costMs < 14) { capped = true; tier = from; applyQ(); } }
   }; requestAnimationFrame(loop);
-  if (import.meta.env.DEV || location.hash === '#debug') (window as any).__g = { car, draw, R, cam, K, save, get main() { return main; }, get cuts() { return cuts; }, get street() { return street; }, get race() { return race; }, build: async (m: MapId, d: MoodId) => { save.map = m; save.mood = d; await build(); grid(); started = true; count = 0; show(''); resize(); }, tier: (t: number) => { mode = 1; tier = t; applyQ(); }, loadSamples, setSnap: () => { snap = true; trails.forEach(t => t.clear()); }, stats: () => stats, post, au: () => au, Audio, S, scene: S };
+  /* ---------- Đo máy ---------- */
+  $('bench').onclick = async () => {
+    const o = $('benchout') as HTMLTextAreaElement, b = $('bench') as HTMLButtonElement, keepT = tier; b.disabled = true; o.hidden = false; const L: string[] = [], log = (t: string) => { L.push(t); o.value = L.join('\n'); };
+    const spin = (ms: number, f?: () => void) => new Promise<number>(res => { let n = 0, t0 = 0; const k = (t: number) => { if (!t0) t0 = t; else n++; f?.(); if (t - t0 < ms) requestAnimationFrame(k); else res(n / (t - t0) * 1000); }; requestAnimationFrame(k); });
+    const g = R.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'); log('GPU: ' + (x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER))); log(`Màn hình: ${VW}x${VH}, DPR ${devicePixelRatio}`); log(`Nhịp màn hình khi không vẽ gì: ${(await spin(1200)).toFixed(0)} Hz`);
+    for (const t of [...new Set([1, AUTO, 5, LAST])].sort()) { tier = t; applyQ(); await wait(); const c = cost(); let js = 0, n = 0; const f = await spin(1300, () => { const a = performance.now(); draw(0); js += performance.now() - a; n++; }); log(`Bậc ${t}: ${f.toFixed(0)} FPS, 1 khung ${c.toFixed(1)} ms (CPU ${(js / n).toFixed(1)} ms), ${Math.round(stats.triangles / 1000)}k tam giác, ${stats.calls} lệnh`); }
+    log(navigator.userAgent); tier = keepT; applyQ(); draw(0); b.disabled = false; o.focus(); o.select(); navigator.clipboard?.writeText(o.value).catch(() => {});
+  };
+  if (import.meta.env.DEV || location.hash === '#debug') (window as any).__g = { car, draw, R, cam, K, save, get main() { return main; }, get cuts() { return cuts; }, get street() { return street; }, get race() { return race; }, get arms() { return arms; }, cost, calibrate, get tierNow() { return [tier, costMs]; }, build: async (m: MapId, d: MoodId) => { save.map = m; save.mood = d; await build(); grid(); started = true; count = 0; show(''); resize(); }, tier: (t: number) => { mode = 1; tier = t; applyQ(); }, loadSamples, setSnap: () => { snap = true; trails.forEach(t => t.clear()); }, stats: () => stats, post, au: () => au, Audio, S, scene: S };
 }
 boot().catch(e => { console.error(e); const m = $('txt'); if (m) m.textContent = 'Không tải được game. Hãy tải lại trang.'; });

@@ -49,6 +49,8 @@ export class Street {
     b.fly += dt; b.vy -= G * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.a -= b.wa * dt; const f = b.floor + r;
     if (b.y < f && b.vy < 0) { b.y = f; b.vy *= -.42; b.vx *= .62; b.vz *= .62; b.wa *= .6; if (Math.abs(b.vy) < 1) { b.vy = 0; b.wa *= .5; } }
   }
+  /** Đạn nổ trúng xe trên đường. */
+  blow(x: number, z: number, r: number, h: number) { let n = 0; for (const v of this.vehs) if (!v.fly && (v.x - x) ** 2 + (v.z - z) ** 2 < r * r) { this.toss(v, { course: h, v: 40 } as Car, this.rnd(-1, 1), 9, this.rnd(3, 6), .8); this.hits.push({ x: v.x, y: v.y + .8, z: v.z, k: v.k }); n++; } return n; }
   /** car là xe người chơi (quyết định xe cộ xuất hiện ở đâu), rivals cũng va chạm được. */
   step(dt: number, car: Car, rivals: Car[] = []) {
     const all = [car, ...rivals];
@@ -57,7 +59,7 @@ export class Street {
       for (const c of all) {
         const dx = t.x - c.x, dz = t.z - c.z; if (dx * dx + dz * dz > 14) continue; const fx = Math.sin(c.heading), fz = -Math.cos(c.heading), al = dx * fx + dz * fz, la = -dx * fz + dz * fx;
         if (Math.abs(al) < 2.3 + t.r * .5 && Math.abs(la) < .95 + t.r && t.y - c.y < 1.3 && c.y - t.y < 1.2) {
-          const [slow, hurt] = HEAVY[t.k], k = c.boost > 1 ? .5 : 1; this.toss(t, c, la, this.rnd(3, 8.5), this.rnd(5, 13), this.rnd(.7, 1.12)); if (c.inv <= 0) { c.v *= 1 - slow * k; if (hurt) { c.hurt(hurt * k); c.jolt = clamp(-la, -1, 1) * slow; c.course -= Math.sign(la || 1) * slow * .25; } }
+          const [slow, hurt] = HEAVY[t.k], k = c.boost > 1 ? .5 : 1; this.toss(t, c, la, this.rnd(3, 8.5), this.rnd(5, 13), this.rnd(.7, 1.12)); if (c.inv <= 0) { c.v *= 1 - slow * k; if (hurt) { c.hurt(hurt * k); c.jolt = clamp(-la, -1, 1) * slow; c.yv -= Math.sign(la || 1) * slow * 6; } }
           c.events.push('smash'); if (c === car) this.hits.push({ x: t.x, y: t.y + .5, z: t.z, k: t.k }); break;
         }
       }
@@ -73,11 +75,11 @@ export class Street {
         if (Math.abs(al) < 2.2 + v.L && gap < 0) {
           const dv = c.v - v.v, side = gap > -.55 || dv < 8, big = v.k === 'bus' ? 1.5 : v.k === 'van' ? 1.2 : 1, sg = Math.sign(la || 1);
           if (side) {                                             // quẹt sườn: cả hai dạt ra, mất tốc, trầy xe
-            v.d = clamp(v.d + sg * (.25 - gap), -main.at(v.s).hw + v.W, main.at(v.s).hw - v.W); this.place(v); c.course -= sg * .1; c.jolt = -sg * .16; if (c.hit <= 0) { c.hit = .5; c.v *= 1 - .13 * big; c.hurt(.14 * big); c.events.push('bump'); if (c === car) this.hits.push({ x: (v.x + c.x) / 2, y: v.y + .6, z: (v.z + c.z) / 2, k: 'cone' }); }
+            c.yv -= sg * 1.5; v.d = clamp(v.d + sg * (.25 - gap), -main.at(v.s).hw + v.W, main.at(v.s).hw - v.W); this.place(v); c.course -= sg * .1; c.jolt = -sg * .16; if (c.hit <= 0) { c.hit = .5; c.v *= 1 - .13 * big; c.hurt(.14 * big); c.events.push('bump'); if (c === car) this.hits.push({ x: (v.x + c.x) / 2, y: v.y + .6, z: (v.z + c.z) / 2, k: 'cone' }); }
           } else if (c.boost > 1 || !c.ground) {                  // đủ lực: hất văng
             this.toss(v, c, la * .9, v.k === 'bus' ? 5 : this.rnd(6.5, 9.5), this.rnd(2.5, 5), .9); c.v *= .94; c.nitro = Math.min(1, c.nitro + .16); c.events.push('takedown'); if (c === car) this.hits.push({ x: v.x, y: v.y + .8, z: v.z, k: v.k });
           } else {                                                // tông đuôi: mất hơn nửa tốc độ; tông mạnh hoặc xe đã hỏng nặng thì nát
-            const f = clamp(dv / 40, .3, 1.3) * big; this.toss(v, c, la * .9, 3 + f * 2, this.rnd(1, 3), .55); c.v *= clamp(1 - .5 * f, .3, .85); c.boost = 0; c.course -= sg * .16; c.jolt = -sg * .3; c.events.push('crash'); c.hurt(.5 * f); if (c === car) this.hits.push({ x: v.x, y: v.y + .8, z: v.z, k: v.k });
+            const f = clamp(dv / 40, .3, 1.3) * big; this.toss(v, c, la * .9, 3 + f * 2, this.rnd(1, 3), .55); c.v *= clamp(1 - .5 * f, .3, .85); c.boost = 0; c.yv -= sg * (1.5 + Math.abs(la) * 2.2) * Math.min(1.4, f); c.jolt = -sg * .3; c.events.push('crash'); c.hurt(.5 * f); if (c === car) this.hits.push({ x: v.x, y: v.y + .8, z: v.z, k: v.k });
           }
           break;
         } else if (c === car && !v.near && Math.abs(al) < 1.5 && gap < 1.5 && c.v - v.v > 18) { v.near = true; c.nitro = Math.min(1, c.nitro + .06); c.events.push('near'); }

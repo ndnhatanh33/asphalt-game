@@ -31,5 +31,7 @@ for n, a, b in [('eng1', 1.5, 2.9), ('eng2', 5.2, 7.6), ('eng3', 3.3, 4.6)]:
 s = load('tires_squal_loop.wav'); z, c = loop(s, 50, .3); info['tire'] = [0, round(len(z) / SR, 5)]; save('tire', np.concatenate([z, z[:SR // 4]]), '80k')
 w = load('wave_01_cc0-18363__jasinski__alkaibeach.flac'); z, c = loop(w, 50, min(1.5, len(w) / SR / 4)); info['sea'] = [0, round(len(z) / SR, 5)]; save('sea', np.concatenate([z, z[:SR // 4]]), '64k')
 save('crash', load('qubodup-crash.ogg'), '96k')
-subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f'{SRC}/cyber_runner.ogg', '-map_metadata', '-1', '-vn', '-ac', '2', '-b:a', '96k', f'{OUT}/music.mp3'], check=True)
+# Nhạc: cân cùng mức -14 LUFS rồi nén. Tên file gốc trên OpenGameArt xem CREDITS.md
+for src, name in [('sky_blue_street_bpm165_0.ogg', 'm_dn'), ('sky_blue_street_climax_bpm180_0.ogg', 'm_dn2'), ('neon_sign_circuit_bpm145_0.ogg', 'm_hcm'), ('neon_sign_circuit_climax_bpm160_0.ogg', 'm_hcm2'), ('hot_roadway_bpm160_0.ogg', 'm_ct'), ('hot_roadway_climax_bpm175_0.ogg', 'm_ct2'), ('a_flawless_getaway_0.mp3', 'm_dl'), ('midnight_cruiser.mp3', 'm_menu'), ('cyber_runner.ogg', 'm_arms')]:
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f'{SRC}/{src}', '-map_metadata', '-1', '-vn', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=7', '-ar', '44100', '-b:a', '96k', f'{OUT}/{name}.mp3'], check=True)
 print(json.dumps(info))

@@ -18,15 +18,24 @@ export function slick(map: T.Texture, wet: T.Texture, md: Mood) {
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, { uWet: { value: wet }, uSp: { value: md.spec }, uLamp: { value: md.lamp } }, skyU(md)); vary(s, 'attribute float occ;attribute float lit;varying float vO;varying vec2 vL;', 'vO=occ;vL=vec2(position.x*0.+lit,uv.y*40.);');
     s.fragmentShader = 'varying vec3 vWp;varying float vO;varying vec2 vL;uniform sampler2D uWet;uniform float uSp,uLamp;' + SKY + s.fragmentShader.replace('#include <opaque_fragment>', `{vec3 V=normalize(vWp-cameraPosition);vec4 w=texture2D(uWet,vMapUv);vec3 N=normalize(vec3((w.r-.5)*.05,1.,(w.b-.5)*.05));vec3 R=reflect(V,N);R.y=abs(R.y);float f=pow(1.-clamp(-V.y,0.,1.),4.);float g=1.-w.g;
-vec3 c=skyCol(R)*f*(.16+.5*g);float a=max(dot(normalize(R.xz),normalize(uSun.xz)),0.);c+=uG*1.4*pow(a,70.)*exp(-abs(R.y-.15)*7.)*(.1+g*.85)*uSp;
+vec3 c;
+#ifdef LITE
+c=uH*f*(.12+.4*g);
+#else
+c=skyCol(R)*f*(.16+.5*g);float a=max(dot(normalize(R.xz),normalize(uSun.xz)),0.);c+=uG*1.4*pow(a,70.)*exp(-abs(R.y-.15)*7.)*(.1+g*.85)*uSp;
+#endif
 // vũng sáng đèn đường: đèn so le hai bên, mỗi bên cách 84 m
 {float q=mod(vL.y,84.);vec2 e=vec2(min(abs(q-20.),84.-abs(q-20.)),vMapUv.x-.16),h=vec2(abs(q-62.),vMapUv.x-.84);e.x=min(e.x,abs(q-104.));float l=exp(-e.x*e.x/210.-e.y*e.y*9.)+exp(-h.x*h.x/210.-h.y*h.y*9.);c+=vec3(1.,.68,.36)*l*uLamp*vL.x*(diffuseColor.rgb*2.6+f*g*1.2+.035);}
 float d=smoothstep(.0,.12,fract(vMapUv.y*5.))*(1.-smoothstep(.55,.67,fract(vMapUv.y*5.)));vec3 t=(vec3(1.5,.8,.35)*exp(-pow((vMapUv.x-.27)*9.,2.))+vec3(.35,1.,1.7)*exp(-pow((vMapUv.x-.73)*9.,2.)))*d*(.1+g*.5);
 outgoingLight=mix(diffuseColor.rgb*vec3(.55,.6,.72)+t,outgoingLight+c,vO);}
 #include <opaque_fragment>`);
   };
-  return m;
+  lite.add(m); return m;
 }
+/** Vật liệu có bản rút gọn cho GPU yếu. */
+const lite = new Set<T.Material>();
+export function setLite(on: boolean) { for (const m of lite) if (!!m.defines?.LITE !== on) { m.defines = on ? { LITE: 1 } : {}; m.needsUpdate = true; } }
+export const dropLite = () => lite.clear();
 export function waterMat(rip: T.Texture, md: Mood) {
   const m = new T.MeshBasicMaterial({ color: md.water }), u = { value: 0 };
   m.onBeforeCompile = s => {

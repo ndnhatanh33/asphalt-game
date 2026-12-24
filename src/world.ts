@@ -2,10 +2,10 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { map, main, cuts, paths, ramps, rampHeight, bottles, insideOther, smooth, clamp, BRIDGE, START, overBridge, zoneAt, zone, tunnels, inTunnel, bridges, onBridge, type Path } from './track.ts';
+import { map, main, cuts, forks, paths, ramps, rampHeight, bottles, insideOther, smooth, clamp, BRIDGE, START, overBridge, zoneAt, zone, tunnels, inTunnel, bridges, onBridge, type Path } from './track.ts';
 import { ZI, type MapDef } from './maps.ts';
 import { dim, type Street, type Kind, type VKind } from './street.ts';
-import { slick, waterMat, rocky, carMat } from './light.ts';
+import { slick, dropLite, waterMat, rocky, carMat } from './light.ts';
 import type { Car } from './car.ts';
 import { landmarks } from './landmarks.ts';
 import type { Mood } from './mood.ts';
@@ -90,7 +90,7 @@ function road(root: T.Group, path: Path, mat: T.Material, lift: number) {
 }
 function rails(root: T.Group, path: Path, mat: T.Material) {
   // mặt cắt: [ra ngoài, cao, màu]
-  const PR: [number, number, string][] = path === main ? [[.05, 0, '#b8b2a8'], [.3, .5, '#c4beb3'], [.35, .82, '#ece8df'], [.6, .82, '#ece8df'], [.72, -1.5, '#8f8a80']] : [[.1, 0, '#6b5134'], [.15, .55, '#8a6a45'], [.4, .55, '#9a7a52'], [.5, -1.5, '#5a4329']];
+  const paved = path === main || forks[cuts.indexOf(path)].wide, PR: [number, number, string][] = paved ? [[.05, 0, '#b8b2a8'], [.3, .5, '#c4beb3'], [.35, .82, '#ece8df'], [.6, .82, '#ece8df'], [.72, -1.5, '#8f8a80']] : [[.1, 0, '#6b5134'], [.15, .55, '#8a6a45'], [.4, .55, '#9a7a52'], [.5, -1.5, '#5a4329']];
   const GO: [number, number, string][] = [[.05, 0, '#c98a1e'], [.25, .35, '#f0b429'], [.3, .9, '#ffcf4a'], [.55, .95, '#ffdf7a'], [.75, .3, '#d89a22'], [.8, -3.4, '#b57c1a']], GR: [number, number, string][] = [[.3, 1.25, '#e0a020'], [.34, 1.38, '#ffe08a'], [.5, 1.38, '#ffd25a'], [.52, 1.22, '#b98216']];
   const WH: [number, number, string][] = [[.05, 0, '#b9bcc0'], [.25, .4, '#d5d8da'], [.3, .95, '#eef0f0'], [.55, .98, '#f6f7f6'], [.75, .3, '#c9ccce'], [.8, -3.4, '#9ea2a6']], RL: [number, number, string][] = [[.44, 1.12, '#cfd6da'], [.4, 1.2, '#eef3f5'], [.52, 1.2, '#eef3f5'], [.5, 1.1, '#8f979c']], c = new T.Color();
   const N = path.closed ? path.n : path.n - 1;
@@ -99,9 +99,9 @@ function rails(root: T.Group, path: Path, mat: T.Material) {
     const ok = (i: number) => { const e = path.at(i * path.ds, sd * (path.hw[path.idx(i)] + .3)); return !(path === main && overBridge(e.x, e.z)) && !insideOther(path, e.x, e.z, .3); };
     for (let j = 0; j < m; j++) {
       if (!ok(a + j) || !ok(a + j + 1)) continue;
-      const br = path === main ? onBridge((a + j) * path.ds) : undefined, gs = !!br; for (const pr of br ? br.gold ? [GO, GR] : [WH, RL] : path === main ? [PR, RL] : [PR]) {
+      const br = path === main ? onBridge((a + j) * path.ds) : undefined, gs = !!br; for (const pr of br ? br.gold ? [GO, GR] : [WH, RL] : paved ? [PR, RL] : [PR]) {
         const o = p.length / 3;
-        for (const e of [0, 1]) { const i = path.idx(a + j + e), hw = path.hw[i]; for (const [w, y, col] of pr) { const d = sd * (hw + w); p.push(path.x[i] - path.tz[i] * d, path.y[i] + y, path.z[i] + path.tx[i] * d); c.set(path === main && !gs && y === .5 && ((a + j) >> 2) % 2 ? '#c23a2c' : col); k.push(c.r, c.g, c.b); } }
+        for (const e of [0, 1]) { const i = path.idx(a + j + e), hw = path.hw[i]; for (const [w, y, col] of pr) { const d = sd * (hw + w); p.push(path.x[i] - path.tz[i] * d, path.y[i] + y, path.z[i] + path.tx[i] * d); c.set(paved && !gs && y === .5 && ((a + j) >> 2) % 2 ? '#c23a2c' : col); k.push(c.r, c.g, c.b); } }
         const L = pr.length; for (let q = 0; q < L - 1; q++) sd > 0 ? ix.push(o + q, o + q + 1, o + L + q, o + q + 1, o + L + q + 1, o + L + q) : ix.push(o + q, o + L + q, o + q + 1, o + q + 1, o + L + q, o + L + q + 1);
       }
     }
@@ -123,13 +123,14 @@ function rampMesh(root: T.Group) {
 
 /* ---------- Gộp vật thể Blender thành 1 mesh màu theo đỉnh ---------- */
 function merged(node: T.Object3D): T.BufferGeometry {
-  const p: number[] = [], n: number[] = [], k: number[] = [], f: number[] = []; node.updateWorldMatrix(true, true);
-  node.traverse(o => { if (!(o instanceof T.Mesh)) return; const g = real(o.geometry).applyMatrix4(o.matrixWorld).toNonIndexed(), mt = o.material as T.MeshStandardMaterial, em = mt.name.startsWith('em') || mt.name === 'tail' || mt.name === 'head', pt = mt.name === 'paint' || mt.name === 'body', c = mt.name === 'tail' ? new T.Color(2.4, .06, .05) : mt.name === 'head' ? new T.Color(3, 2.9, 2.6) : pt ? new T.Color('#fff') : mt.color.clone().multiplyScalar(em ? 2.6 : 1), P = g.attributes.position, N = g.attributes.normal; for (let i = 0; i < P.count; i++) { p.push(P.getX(i), P.getY(i), P.getZ(i)); n.push(N.getX(i), N.getY(i), N.getZ(i)); k.push(c.r, c.g, c.b); f.push(em ? 2 : pt ? 1 : 0); } });
-  const g = new T.BufferGeometry(); set(g, p, n, undefined, k); g.setAttribute('fl', new T.Float32BufferAttribute(f, 1)); return g;
+  const p: number[] = [], n: number[] = [], k: number[] = [], f: number[] = [], ix: number[] = []; node.updateWorldMatrix(true, true);
+  node.traverse(o => { if (!(o instanceof T.Mesh)) return; const g = real(o.geometry).applyMatrix4(o.matrixWorld), mt = o.material as T.MeshStandardMaterial, em = mt.name.startsWith('em') || mt.name === 'tail' || mt.name === 'head', pt = mt.name === 'paint' || mt.name === 'body', c = mt.name === 'tail' ? new T.Color(2.4, .06, .05) : mt.name === 'head' ? new T.Color(3, 2.9, 2.6) : pt ? new T.Color('#fff') : mt.color.clone().multiplyScalar(em ? 2.6 : 1), P = g.attributes.position, N = g.attributes.normal, b0 = p.length / 3; if (g.index) for (let i = 0; i < g.index.count; i++) ix.push(b0 + g.index.getX(i)); else for (let i = 0; i < P.count; i++) ix.push(b0 + i); for (let i = 0; i < P.count; i++) { p.push(P.getX(i), P.getY(i), P.getZ(i)); n.push(N.getX(i), N.getY(i), N.getZ(i)); k.push(c.r, c.g, c.b); f.push(em ? 2 : pt ? 1 : 0); } });
+  const g = new T.BufferGeometry(); set(g, p, n, undefined, k); g.setAttribute('fl', new T.Float32BufferAttribute(f, 1)); g.setIndex(ix); return g;
 }
 /** Vật thể nhỏ chỉ vẽ trong bán kính r. */
 const lod: { m: T.Object3D; x: number; z: number; r: number }[] = [];
-export const cull = (x: number, z: number) => { for (const l of lod) l.m.visible = (l.x - x) ** 2 + (l.z - z) ** 2 < l.r * l.r; };
+/** k < 1: máy yếu thì vẽ gần hơn. */
+export const cull = (x: number, z: number, k = 1) => { for (const l of lod) l.m.visible = (l.x - x) ** 2 + (l.z - z) ** 2 < (l.r * k) ** 2; };
 /** InstancedMesh chia theo ô 160 m để máy bỏ qua phần khuất tầm nhìn. */
 function scatter(root: T.Group, g: T.BufferGeometry, m: T.Material, list: { x: number; y: number; z: number; r: number; s: number; sy?: number; c?: T.Color }[], cast: boolean, cell = 160, far = 0) {
   const cells = new Map<string, typeof list>(); for (const e of list) { const k = Math.floor(e.x / cell) + ',' + Math.floor(e.z / cell); (cells.get(k) ?? cells.set(k, []).get(k)!).push(e); }
@@ -138,9 +139,9 @@ function scatter(root: T.Group, g: T.BufferGeometry, m: T.Material, list: { x: n
 }
 
 function buildings(root: T.Group, A: Assets, used: [number, number, number][]) {
-  const cells = new Map<string, { p: number[]; n: number[]; uv: number[] }>(), roof: { p: number[]; n: number[]; k: number[] } = { p: [], n: [], k: [] }, col = new T.Color();
+  const cells = new Map<string, { p: number[]; n: number[]; uv: number[] }>(), roofs = new Map<string, { p: number[]; n: number[]; k: number[] }>(), roofAt = (x: number, z: number) => { const k = Math.floor(x / 220) + ',' + Math.floor(z / 220); return roofs.get(k) ?? roofs.set(k, { p: [], n: [], k: [] }).get(k)!; }, col = new T.Color();
   const add = (f: number, x: number, z: number, w: number, d: number, h: number, a: number, y: number) => {
-    const key = f + ':' + Math.floor(x / 220) + ',' + Math.floor(z / 220), b = cells.get(key) ?? cells.set(key, { p: [], n: [], uv: [] }).get(key)!, ca = Math.cos(a), sa = Math.sin(a), P = (u: number, v: number, yy: number) => [x + u * ca + v * sa, yy, z - u * sa + v * ca];
+    const roof = roofAt(x, z), key = f + ':' + Math.floor(x / 220) + ',' + Math.floor(z / 220), b = cells.get(key) ?? cells.set(key, { p: [], n: [], uv: [] }).get(key)!, ca = Math.cos(a), sa = Math.sin(a), P = (u: number, v: number, yy: number) => [x + u * ca + v * sa, yy, z - u * sa + v * ca];
     const c = [[-w / 2, d / 2], [w / 2, d / 2], [w / 2, -d / 2], [-w / 2, -d / 2]];
     for (let i = 0; i < 4; i++) {
       const [u0, v0] = c[i], [u1, v1] = c[(i + 1) % 4], L = Math.max(1, Math.round(Math.hypot(u1 - u0, v1 - v0) / (f === 1 ? 2 : 4))) / (f === 1 ? 8 : 4), nx = (v1 - v0), nz = -(u1 - u0), l = Math.hypot(nx, nz), N = [-(nx * ca + nz * sa) / l, 0, -(-nx * sa + nz * ca) / l], q = [P(u0, v0, y), P(u1, v1, y), P(u1, v1, y + h), P(u0, v0, y + h)], T_ = [[0, 0], [L, 0], [L, h / 16], [0, h / 16]];
@@ -151,7 +152,7 @@ function buildings(root: T.Group, A: Assets, used: [number, number, number][]) {
   };
   const free = (x: number, z: number, r: number) => { const q = nearestRoad(x, z); return q.e > r; }, put = (x: number, z: number, r: number) => { if (used.some(u => (u[0] - x) ** 2 + (u[1] - z) ** 2 < (u[2] + r) ** 2)) return false; used.push([x, z, r]); return true; };
   landmarks({ root, md, used, ground, rnd, tower: add, road: (x, z) => nearestRoad(x, z).e });
-  const gable = (x: number, z: number, w: number, d: number, a: number, y: number, h: number, cc: string) => { col.set(cc); const ca = Math.cos(a), sa = Math.sin(a), P = (u: number, v: number, yy: number) => [x + u * ca + v * sa, yy, z - u * sa + v * ca], W = w / 2 + .6, D = d / 2 + .6; for (const sd of [-1, 1]) { const q = [P(-W, sd * D, y - .3), P(W, sd * D, y - .3), P(W, 0, y + h), P(-W, 0, y + h)]; for (const k of [0, 1, 2, 0, 2, 3]) { roof.p.push(...q[k]); roof.n.push(sa * sd * .55, .8, ca * sd * .55); roof.k.push(col.r, col.g, col.b); } } for (const e of [-1, 1]) for (const [u, v, yy] of [[e * w / 2, -d / 2, y], [e * w / 2, d / 2, y], [e * w / 2, 0, y + h]]) { roof.p.push(...P(u, v, yy)); roof.n.push(e * ca, 0, -e * sa); roof.k.push(.86, .76, .6); } };
+  const gable = (x: number, z: number, w: number, d: number, a: number, y: number, h: number, cc: string) => { const roof = roofAt(x, z); col.set(cc); const ca = Math.cos(a), sa = Math.sin(a), P = (u: number, v: number, yy: number) => [x + u * ca + v * sa, yy, z - u * sa + v * ca], W = w / 2 + .6, D = d / 2 + .6; for (const sd of [-1, 1]) { const q = [P(-W, sd * D, y - .3), P(W, sd * D, y - .3), P(W, 0, y + h), P(-W, 0, y + h)]; for (const k of [0, 1, 2, 0, 2, 3]) { roof.p.push(...q[k]); roof.n.push(sa * sd * .55, .8, ca * sd * .55); roof.k.push(col.r, col.g, col.b); } } for (const e of [-1, 1]) for (const [u, v, yy] of [[e * w / 2, -d / 2, y], [e * w / 2, d / 2, y], [e * w / 2, 0, y + h]]) { roof.p.push(...P(u, v, yy)); roof.n.push(e * ca, 0, -e * sa); roof.k.push(.86, .76, .6); } };
   const dl = map.id === 'dl', low = map.id === 'dn' ? [2, 2, 3] : [2, 3];
   // nhà bám sát đường
   for (let s = 0; s < main.length; s += 6) for (const sd of [-1, 1]) {
@@ -164,7 +165,7 @@ function buildings(root: T.Group, A: Assets, used: [number, number, number][]) {
   for (let i = 0; i < 1500; i++) { const x = rnd(-460, 700), z = rnd(-760, 760), [p, hi] = map.block(x, z); if (rnd() > p) continue; const tall = rnd() < hi, w = tall ? rnd(17, 27) : 16, d = tall ? w * rnd(.7, 1) : 13, near = nearestRoad(x, z).e; if (map.natural(x, z) < 3 || near < w * .75 + (dl ? 8 : 14) || near > 175 || !put(x, z, w * .72)) continue; const a = rnd() < .5 ? 0 : Math.PI / 2; if (dl) { const y = ground(x, z) - .4; add(4, x, z, 13, 9, 8, a, y); gable(x, z, 13, 9, a, y + 8, 3.6, i % 2 ? '#a4512e' : '#7d3a28'); } else add(tall ? (rnd() < .6 ? 1 : 0) : low[i % low.length], x, z, w, d, tall ? 3.2 * Math.floor(rnd(12, 38)) : 16, a, 3.5); }
   const mats = [0, 1, 2, 3, 4].map(i => { const t = A.tex['fac' + i], n = A.tex[`fac${i}n`]; if (!t) return new T.MeshLambertMaterial(); for (const q of [t, n]) if (q) { q.wrapS = q.wrapT = T.RepeatWrapping; q.anisotropy = 4; } return new T.MeshLambertMaterial({ map: t, ...(md.win && n ? { emissiveMap: n, emissive: '#ffffff', emissiveIntensity: md.win } : {}) }); });
   for (const [k, b] of cells) { const g = new T.BufferGeometry(); set(g, b.p, b.n, b.uv); const m = new T.Mesh(g, mats[+k[0]]); m.castShadow = m.receiveShadow = true; root.add(m); }
-  const g = new T.BufferGeometry(); set(g, roof.p, roof.n, undefined, roof.k); root.add(new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })));
+  const rfm = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }); for (const roof of roofs.values()) { const g = new T.BufferGeometry(); set(g, roof.p, roof.n, undefined, roof.k); root.add(new T.Mesh(g, rfm)); }
 }
 
 const glowTex = () => canvasTex(64, 64, x => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.18, '#ffffffb0'); g.addColorStop(.5, '#ffffff22'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); });
@@ -180,7 +181,7 @@ function plants(root: T.Group, A: Assets, used: [number, number, number][]) {
   }
   for (let i = 0, s = 20; s < main.length; s += 42, i++) { const sd = i % 2 ? 1 : -1, q = main.at(s), e = main.at(s, sd * (q.hw + 1.3)); if (overBridge(e.x, e.z) || inTunnel(s) || onBridge(s)?.gold || insideOther(main, e.x, e.z, 2)) continue; posts.push({ x: e.x, y: e.y - .3, z: e.z, r: Math.atan2(sd * q.tx, sd * q.tz), s: 1 }); }
   const vc = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }), P = (n: string) => merged(A.props.getObjectByName(n)!);
-  scatter(root, P('palm'), vc, palms, true, 110, 330); scatter(root, P('post'), vc, posts, true, 160, 330);
+  scatter(root, P('palm'), vc, palms, true, 110, 300); scatter(root, P('post'), vc, posts, true, 160, 300);
   // cây rừng: 2 tấm ảnh chéo nhau, pháp tuyến hướng lên để sáng đều
   const p: number[] = [], n: number[] = [], uv: number[] = []; for (const a of [0, Math.PI / 2]) { const c = Math.cos(a) / 2, s = Math.sin(a) / 2, v = [[-c, 0, -s, 0, 0], [c, 0, s, 1, 0], [c, 1, s, 1, 1], [-c, 1, -s, 0, 1]]; for (const k of [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]) { p.push(v[k][0], v[k][1], v[k][2]); n.push(0, .9, 0); uv.push(v[k][3], v[k][4]); } }
   const cg = new T.BufferGeometry(); set(cg, p, n, uv);
@@ -192,7 +193,7 @@ function plants(root: T.Group, A: Assets, used: [number, number, number][]) {
 }
 
 /** Lượng tử hóa làm applyMatrix4 mất độ chính xác nên chuyển về số thực trước. */
-const real = (g: T.BufferGeometry) => { const o = new T.BufferGeometry(); for (const k of ['position', 'normal']) { const a = g.getAttribute(k), v: number[] = []; for (let i = 0; i < a.count; i++) v.push(a.getX(i), a.getY(i), a.getZ(i)); o.setAttribute(k, new T.Float32BufferAttribute(v, 3)); } if (g.index) o.setIndex(g.index); return o; };
+const real = (g: T.BufferGeometry) => { const o = new T.BufferGeometry(); for (const k of ['position', 'normal']) { const a = g.getAttribute(k); if (!a) continue; const v: number[] = []; for (let i = 0; i < a.count; i++) v.push(a.getX(i), a.getY(i), a.getZ(i)); o.setAttribute(k, new T.Float32BufferAttribute(v, 3)); } if (g.index) o.setIndex(g.index); if (!o.attributes.normal) o.computeVertexNormals(); return o; };
 
 /* ---------- Hầm, hang đá ---------- */
 function tunnelMesh(root: T.Group, t: typeof tunnels[0]) {
@@ -255,7 +256,7 @@ export function streetView(S: T.Group, A: Assets, st: Street) {
 
 /** Xe đối thủ: một InstancedMesh, thêm bóng đổ giả. */
 export function rivalView(S: T.Group, A: Assets, cols: string[]) {
-  const m = new T.InstancedMesh(merged(A.rival), carMat(new T.MeshStandardMaterial({ roughness: .3, metalness: .3, envMapIntensity: 1.2 })), cols.length), vb = new T.InstancedMesh(new T.PlaneGeometry(6, 8).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: A.tex.shadow, transparent: true, depthWrite: false, color: 0, polygonOffset: true, polygonOffsetFactor: -4 }), cols.length); m.frustumCulled = vb.frustumCulled = false; cols.forEach((c, i) => m.setColorAt(i, new T.Color(c))); S.add(m, vb);
+  const m = new T.InstancedMesh(merged(A.rival), carMat(new T.MeshStandardMaterial({ roughness: .3, metalness: .3, envMapIntensity: 1.2, side: T.DoubleSide })), cols.length), vb = new T.InstancedMesh(new T.PlaneGeometry(6, 8).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: A.tex.shadow, transparent: true, depthWrite: false, color: 0, polygonOffset: true, polygonOffsetFactor: -4 }), cols.length); m.frustumCulled = vb.frustumCulled = false; cols.forEach((c, i) => m.setColorAt(i, new T.Color(c))); S.add(m, vb);
   const M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(0, 0, 0, 'YXZ'), P = new T.Vector3(), O = new T.Vector3(1, 1, 1), Z0 = new T.Vector3(0, 0, 0);
   return (cars: Car[], t: number) => { cars.forEach((c, i) => { const blink = c.inv > 0 && Math.sin(t * 40) > .3; Q.setFromEuler(E.set(c.pitch, -c.heading, -c.roll + (c.drift ? -c.drift * .06 : c.steer * .03) + c.jolt)); m.setMatrixAt(i, M.compose(P.set(c.x, c.y + (c.rolls ? Math.sin(c.air / c.airT * Math.PI) * .5 : 0), c.z), Q, blink ? Z0 : O)); Q.setFromEuler(E.set(0, -c.heading, 0)); vb.setMatrixAt(i, M.compose(P.set(c.x, c.p.y + .035, c.z), Q, O)); }); m.count = vb.count = cars.length; m.instanceMatrix.needsUpdate = vb.instanceMatrix.needsUpdate = true; };
 }
@@ -264,9 +265,21 @@ function signs(root: T.Group) {
   const arrow = (right: boolean) => canvasTex(256, 128, c => { c.fillStyle = '#c4231d'; c.fillRect(0, 0, 256, 128); c.strokeStyle = '#fff'; c.lineWidth = 26; for (const x of [50, 128, 206]) { const k = right ? 1 : -1; c.beginPath(); c.moveTo(x - 20 * k, 20); c.lineTo(x + 20 * k, 64); c.lineTo(x - 20 * k, 108); c.stroke(); } });
   const g = new T.PlaneGeometry(3, 1.5); g.translate(0, 1.9, 0);
   for (const right of [true, false]) {
-    const l: any[] = []; for (let s = 0; s < main.length; s += 16) { const q = main.at(s); if (Math.abs(q.curv) < .0105 || (q.curv > 0) !== right) continue; const sd = right ? -1 : 1, e = main.at(s, sd * (q.hw + 1.2)); if (insideOther(main, e.x, e.z, 2)) continue; if (inTunnel(s) || onBridge(s)) continue; const nx = -q.tx - sd * -q.tz, nz = -q.tz - sd * q.tx; l.push({ x: e.x, y: e.y, z: e.z, r: Math.atan2(nx, nz), s: 1 }); }
+    const l: any[] = []; for (let s = 0; s < main.length; s += 8) { const q = main.at(s); if (Math.abs(q.curv) < (s % 16 ? .024 : .0105) || (q.curv > 0) !== right) continue; const sd = right ? -1 : 1, e = main.at(s, sd * (q.hw + 1.2)); if (insideOther(main, e.x, e.z, 2)) continue; if (inTunnel(s) || onBridge(s)) continue; const nx = -q.tx - sd * -q.tz, nz = -q.tz - sd * q.tx; l.push({ x: e.x, y: e.y, z: e.z, r: Math.atan2(nx, nz), s: 1 }); }
     const t = arrow(right); scatter(root, g, new T.MeshLambertMaterial({ map: t, emissive: '#fff', emissiveMap: t, emissiveIntensity: .35, side: T.DoubleSide }), l, false);
   }
+  // ngã ba: biển chỉ hướng treo ngang đường và mũi phân luồng; cua tay áo: biển báo trước
+  const board = (w: number, h: number, x: number, y: number, z: number, r: number, t: T.Texture) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshLambertMaterial({ map: t, emissive: '#fff', emissiveMap: t, emissiveIntensity: .45, side: T.DoubleSide })); m.position.set(x, y, z); m.rotation.y = r; root.add(m); }, steel = new T.MeshLambertMaterial({ color: '#8b9298' }), pole = (x: number, y: number, z: number, h: number, w = .3) => { const m = new T.Mesh(new T.BoxGeometry(w, h, w), steel); m.position.set(x, y + h / 2, z); root.add(m); };
+  for (const [i, f] of forks.entries()) {
+    const q = main.at(f.s - 62), L = f.side < 0, r = Math.atan2(-q.tx, -q.tz), over = onBridge(f.s - 62) || inTunnel(f.s - 62);
+    if (!over) {
+      const t = canvasTex(1024, 256, c => { c.fillStyle = '#0b5cab'; c.fillRect(0, 0, 1024, 256); c.strokeStyle = '#fff'; c.lineWidth = 10; c.strokeRect(12, 12, 1000, 232); c.beginPath(); c.moveTo(512, 24); c.lineTo(512, 232); c.stroke(); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; const cell = (x: number, name: string, a: number, warm: boolean) => { c.save(); c.translate(x, 82); c.rotate(a); c.fillStyle = warm ? '#ffd23d' : '#fff'; c.beginPath(); c.moveTo(0, -58); c.lineTo(48, 0); c.lineTo(18, 0); c.lineTo(18, 56); c.lineTo(-18, 56); c.lineTo(-18, 0); c.lineTo(-48, 0); c.fill(); c.restore(); c.fillStyle = warm ? '#ffd23d' : '#fff'; c.font = '700 60px Saira,sans-serif'; c.fillText(name, x, 194, 460); }; const mainName = zoneAt(f.s + 90); cell(L ? 256 : 768, f.name, L ? -.8 : .8, true); cell(L ? 768 : 256, mainName[0].toUpperCase() + mainName.slice(1), 0, false); });
+      board(12, 3, q.x, q.y + 8.2, q.z, r, t); for (const sd of [-1, 1]) { const e = main.at(f.s - 62, sd * (q.hw + 1.4)); pole(e.x, e.y - .5, e.z, 10.2, .4); } const b = new T.Mesh(new T.BoxGeometry(q.hw * 2 + 3, .35, .35), steel); b.position.set(q.x, q.y + 9.7, q.z); b.rotation.y = r; root.add(b);
+    }
+    const c = cuts[i]; for (let s = 10; s < c.length / 2; s += 2) { const a = c.at(s), p = main.project(a.x, a.z); if (Math.abs(p.d) < main.halfWidth(p.i) + a.hw + 3) continue; const e = main.at(p.s, f.side * (main.halfWidth(p.i) + (Math.abs(p.d) - main.halfWidth(p.i) - a.hw) / 2)); const nose = canvasTex(256, 256, k => { k.fillStyle = '#ffc400'; k.fillRect(0, 0, 256, 256); k.strokeStyle = '#17181c'; k.lineWidth = 30; for (const d of [-1, 1]) { k.beginPath(); k.moveTo(128 + d * 28, 40); k.lineTo(128 + d * 96, 128); k.lineTo(128 + d * 28, 216); k.stroke(); } }); board(3, 3, e.x, e.y + 2.2, e.z, Math.atan2(-p.tx, -p.tz), nose); pole(e.x, e.y - 2, e.z, 3); break; }
+  }
+  { let busy = -1; const tex = [true, false].map(right => canvasTex(256, 256, c => { c.translate(128, 128); c.rotate(Math.PI / 4); c.fillStyle = '#ffc400'; c.fillRect(-88, -88, 176, 176); c.lineWidth = 8; c.strokeStyle = '#17181c'; c.strokeRect(-78, -78, 156, 156); c.rotate(-Math.PI / 4); if (!right) c.scale(-1, 1); c.lineWidth = 18; c.beginPath(); c.moveTo(-34, 62); c.lineTo(-34, -14); c.arc(0, -14, 34, Math.PI, 0); c.lineTo(34, 26); c.stroke(); c.fillStyle = '#17181c'; c.beginPath(); c.moveTo(6, 18); c.lineTo(62, 18); c.lineTo(34, 58); c.fill(); }));
+    for (let s = 0; s < main.length; s += 4) { const q = main.at(s); if (Math.abs(q.curv) < 1 / 28) continue; const right = q.curv > 0; if (s > busy) { const e0 = main.at(s - 78), sd = right ? 1 : -1; for (const k of [sd, -sd]) { const e = main.at(s - 78, k * (e0.hw + 1.8)); if (insideOther(main, e.x, e.z, 1) || onBridge(s - 78) || inTunnel(s - 78)) continue; board(3.4, 3.4, e.x, e.y + 3.6, e.z, Math.atan2(-e0.tx, -e0.tz), tex[right ? 0 : 1]); pole(e.x, e.y - 1, e.z, 3.4, .18); } } busy = s + 60; } }
   // mắt phản quang dọc mép đường: lướt qua nhanh nên tạo cảm giác tốc độ
   const eyes: any[][] = [[], []]; for (let s = 0; s < main.length; s += 9) for (const sd of [-1, 1]) { const q = main.at(s), e = main.at(s, sd * (q.hw - .22)); if (insideOther(main, e.x, e.z, 0)) continue; eyes[sd < 0 ? 0 : 1].push({ x: e.x, y: e.y + .05, z: e.z, r: Math.atan2(-q.tx, -q.tz), s: 1 }); }
   const eg = new T.BoxGeometry(.1, .05, .16); eyes.forEach((l, i) => scatter(root, eg, new T.MeshBasicMaterial({ color: i ? new T.Color(3, .8, .2) : new T.Color(2.4, 1.9, .9) }), l, false, 160, 260));
@@ -282,36 +295,44 @@ function signs(root: T.Group) {
 }
 
 /** Ảnh trời đã nén dải sáng; mở lại thành HDR để hậu kỳ xử lý chung và nắng tỏa sáng thật. */
-const hdr = (m: T.MeshBasicMaterial) => { const warm = md.id === 'dusk'; m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight=outgoingLight*.5/(1.1-outgoingLight);${warm ? 'outgoingLight*=mix(vec3(1.),vec3(1.12,.98,.9),smoothstep(.3,1.5,outgoingLight.r));' : ''}\n#include <opaque_fragment>`); }; return m; };
+const FAR = (s: any, z: number) => { s.vertexShader = s.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>\ngl_Position.z=gl_Position.w*${z};`); };
+const hdr = (m: T.MeshBasicMaterial, far: number) => { const warm = md.id === 'dusk'; m.onBeforeCompile = s => { FAR(s, far); s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight=outgoingLight*.5/(1.1-outgoingLight);${warm ? 'outgoingLight*=mix(vec3(1.),vec3(1.12,.98,.9),smoothstep(.3,1.5,outgoingLight.r));' : ''}\n#include <opaque_fragment>`); }; m.customProgramCacheKey = () => 'sky' + far + warm; return m; };
 function sky(A: Assets) {
   const G = new T.Group(), D = Math.PI / 180, t = md.sky.map(n => A.tex[n.split('.')[0]]);
   const part = (map: T.Texture, l0: number, l1: number, a0: number, a1: number, rad: number, ord: number) => {
     const p: number[] = [], uv: number[] = [], ix: number[] = [], nx = 40, ny = 16; for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const lo = (l0 + (l1 - l0) * i / nx) * D, la = (a0 + (a1 - a0) * j / ny) * D; p.push(rad * Math.sin(lo) * Math.cos(la), rad * Math.sin(la), -rad * Math.cos(lo) * Math.cos(la)); uv.push(i / nx, j / ny); if (i < nx && j < ny) { const a = j * (nx + 1) + i; ix.push(a, a + 1, a + nx + 2, a, a + nx + 2, a + nx + 1); } }
-    const g = new T.BufferGeometry(); set(g, p, undefined, uv); g.setIndex(ix); const m = new T.Mesh(g, hdr(new T.MeshBasicMaterial({ map, side: T.DoubleSide, fog: false, depthWrite: false, depthTest: false }))); m.renderOrder = ord; m.frustumCulled = false; map.anisotropy = 2; return m;
+    const g = new T.BufferGeometry(); set(g, p, undefined, uv); g.setIndex(ix); const m = new T.Mesh(g, hdr(new T.MeshBasicMaterial({ map, side: T.DoubleSide, fog: false, depthWrite: true }), ord === 902 ? .99999 : .99998)); m.renderOrder = ord; m.frustumCulled = false; map.anisotropy = 2; return m;
   };
-  if (t.length === 3) { G.add(part(t[0], -180, 180, -40, 50, 1900, -12), part(t[1], -180, 0, -6, 48, 1800, -11), part(t[2], 0, 180, -6, 48, 1800, -11)); return G; }
-  G.add(part(t[0], -180, 180, -4, 62, 1900, -12)); const under = new T.Mesh(new T.CylinderGeometry(1850, 1850, 700, 24, 1, true).translate(0, -440, 0), new T.MeshBasicMaterial({ color: md.fog, side: T.BackSide, depthWrite: false, depthTest: false, fog: false })); under.renderOrder = -12; under.frustumCulled = false; G.add(under);
+  if (t.length === 3) { G.add(part(t[0], -180, 180, -40, 50, 1900, 902), part(t[1], -180, 0, -6, 48, 1800, 901), part(t[2], 0, 180, -6, 48, 1800, 901)); return G; }
+  G.add(part(t[0], -180, 180, -4, 62, 1900, 902)); const under = new T.Mesh(new T.CylinderGeometry(1850, 1850, 700, 24, 1, true).translate(0, -440, 0), new T.MeshBasicMaterial({ color: md.fog, side: T.BackSide, fog: false })); under.material.onBeforeCompile = s => FAR(s, .99998); under.renderOrder = 901; under.frustumCulled = false; G.add(under);
   // đường chân trời: núi, rặng cây hoặc nhà cao tầng
   const W = 2048, H = 256, night = md.lamp > .5, fg = new T.Color(md.fog), sh = new T.Color(map.far === 'phố' ? '#6d7c92' : map.far === 'cây' ? '#47683f' : '#4d6480').lerp(fg, night ? .45 : .5).multiplyScalar(night ? .55 : 1), r1 = '#' + sh.getHexString(), r0 = '#' + sh.clone().lerp(fg, .45).getHexString(); let q = 3; const R = () => (q = q * 16807 % 2147483647) / 2147483647;
   const tex = canvasTex(W, H, c => { c.clearRect(0, 0, W, H); for (const lay of [0, 1]) { const rg = lay ? r1 : r0; c.fillStyle = rg; if (map.far === 'phố') for (let x = 0; x < W; x += 6 + R() * 16) { const h = (24 + R() * R() * (lay ? 95 : 175)) * (.6 + .4 * Math.sin(x / W * 6.283 * 3) ** 2), w = 9 + R() * 20; c.fillStyle = rg; c.fillRect(x, H - h, w, h); if (night) for (let i = 0; i < h * w / 34; i++) { c.fillStyle = R() < .7 ? '#ffcf8a' : '#cfe2ff'; c.fillRect(x + R() * w, H - R() * h, 1.6, 2); } } else { c.beginPath(); c.moveTo(0, H); for (let x = 0; x <= W; x += 4) { const a = x / W * 6.283, h = map.far === 'cây' ? 22 + lay * -4 + 5 * Math.sin(a * 90) * Math.sin(a * 37) + 5 * Math.sin(a * 13 + lay) + 3 * Math.sin(a * 171) : (lay ? 40 : 78) + 34 * Math.sin(a * 5 + lay * 2) + 20 * Math.sin(a * 11 + lay) + 9 * Math.sin(a * 27) + 4 * Math.sin(a * 61); c.lineTo(x, H - Math.max(5, h)); } c.lineTo(W, H); c.fill(); if (night) for (let i = 0; i < 260; i++) { c.fillStyle = R() < .8 ? '#ffc47a' : '#d8e6ff'; c.fillRect(R() * W, H - 2 - R() * R() * 26, 1.8, 1.8); } } } });
-  const ring = new T.Mesh(new T.CylinderGeometry(1700, 1700, 330, 48, 1, true).translate(0, 145, 0), new T.MeshBasicMaterial({ map: tex, alphaTest: .5, side: T.BackSide, depthWrite: false, depthTest: false, fog: false })); ring.renderOrder = -11; ring.frustumCulled = false; G.add(ring); return G;
+  const ring = new T.Mesh(new T.CylinderGeometry(1700, 1700, 330, 48, 1, true).translate(0, 145, 0), new T.MeshBasicMaterial({ map: tex, alphaTest: .5, side: T.BackSide, fog: false })); ring.material.onBeforeCompile = s => FAR(s, .99997); ring.material.customProgramCacheKey = () => 'ring'; under.material.customProgramCacheKey = () => 'under'; ring.renderOrder = 900; ring.frustumCulled = false; G.add(ring); return G;
 }
 
 /** Môi trường phản chiếu dựng từ chính bầu trời của game nên bóng trên xe sắc nét và khớp cảnh. */
 export function makeEnv(R: T.WebGLRenderer, A: Assets, m: Mood) {
-  md = m; const S = new T.Scene(), g = new T.Mesh(new T.SphereGeometry(900, 32, 12, 0, Math.PI * 2, Math.PI * .503, Math.PI * .5), new T.MeshBasicMaterial({ color: '#2a2a30', side: T.BackSide, depthTest: false })); g.renderOrder = 1; S.add(sky(A), g);
-  const lamp = (x: number, y: number, z: number, r: number, c: T.Color) => { const d = new T.Mesh(new T.CircleGeometry(r, 24), new T.MeshBasicMaterial({ color: c, depthTest: false, side: T.DoubleSide, fog: false })); d.position.set(x, y, z).multiplyScalar(800); d.lookAt(0, 0, 0); d.renderOrder = 2; S.add(d); };
+  md = m; const S = new T.Scene(), g = new T.Mesh(new T.SphereGeometry(900, 32, 12, 0, Math.PI * 2, Math.PI * .503, Math.PI * .5), new T.MeshBasicMaterial({ color: '#2a2a30', side: T.BackSide, depthTest: false })); g.renderOrder = 1000; S.add(sky(A), g);
+  const lamp = (x: number, y: number, z: number, r: number, c: T.Color) => { const d = new T.Mesh(new T.CircleGeometry(r, 24), new T.MeshBasicMaterial({ color: c, depthTest: false, side: T.DoubleSide, fog: false })); d.position.set(x, y, z).multiplyScalar(800); d.lookAt(0, 0, 0); d.renderOrder = 1001; S.add(d); };
   if (md.id === 'dusk') lamp(md.low.x, .19, md.low.z, 38, new T.Color(70, 46, 26)); else if (md.id === 'day') lamp(md.low.x, md.low.y, md.low.z, 30, new T.Color(90, 84, 70)); else for (let i = 0; i < 12; i++) lamp(i % 2 ? .55 : -.55, .5 + (i % 3) * .12, -1.1 + i * .2, 46, i % 3 ? new T.Color(5, 3.2, 1.6) : new T.Color(1.6, 2.8, 5));
   const P = new T.PMREMGenerator(R), t = P.fromScene(S, 0, 1, 3000); P.dispose(); S.traverse(o => { if (o instanceof T.Mesh) { o.geometry.dispose(); o.material.dispose(); } }); return t;
+}
+/** Mỗi mặt phẳng 4 cạnh được viết thành 6 đỉnh; gộp các đỉnh trùng gần nhau để GPU khỏi tính lặp. */
+function quads(g: T.BufferGeometry) {
+  const A = Object.entries(g.attributes) as [string, T.BufferAttribute][], n = g.attributes.position.count, to = new Uint32Array(n), keep: number[] = [];
+  for (let i = 0; i < n; i++) { let hit = -1; for (let k = keep.length - 1; k >= 0 && k > keep.length - 7 && hit < 0; k--) { const j = keep[k]; if (A.every(([, a]) => { for (let e = 0; e < a.itemSize; e++) if (Math.abs(a.array[i * a.itemSize + e] - a.array[j * a.itemSize + e]) > 1e-4) return false; return true; })) hit = k; } if (hit < 0) { hit = keep.length; keep.push(i); } to[i] = hit; }
+  if (keep.length > n * .97) return; const ix = g.index ? Array.from(g.index.array, i => to[i]) : Array.from(to);
+  for (const [k, a] of A) { const v = new Float32Array(keep.length * a.itemSize); keep.forEach((j, i) => { for (let e = 0; e < a.itemSize; e++) v[i * a.itemSize + e] = a.array[j * a.itemSize + e]; }); g.setAttribute(k, new T.BufferAttribute(v, a.itemSize)); } g.setIndex(ix);
 }
 /** Gộp mesh tĩnh cùng vật liệu, cùng khu vực thành một để giảm số lệnh vẽ. */
 function mergeStatic(root: T.Group) {
   root.updateMatrixWorld(true); const G = new Map<string, T.Mesh[]>(), v = new T.Vector3(), N = new T.Matrix3();
   root.traverse(o => { if (!(o instanceof T.Mesh) || o instanceof T.InstancedMesh || Array.isArray(o.material) || o.geometry.boundingSphere?.radius === Infinity) return; const g = o.geometry as T.BufferGeometry; g.computeBoundingSphere(); if (g.boundingSphere!.radius > 700) return; v.copy(g.boundingSphere!.center).applyMatrix4(o.matrixWorld); const m = o.material as T.Material, k = [m.uuid, o.castShadow, o.receiveShadow, Object.keys(g.attributes).sort().join(), Math.floor(v.x / 230), Math.floor(v.z / 230)].join('|'); (G.get(k) ?? G.set(k, []).get(k)!).push(o); });
   for (const l of G.values()) {
-    if (l.length < 2) continue; const names = Object.keys(l[0].geometry.attributes), out: Record<string, number[]> = {}, ix: number[] = []; let base = 0; for (const n of names) out[n] = [];
+    if (l.length < 2) { quads(l[0].geometry); continue; } const names = Object.keys(l[0].geometry.attributes), out: Record<string, number[]> = {}, ix: number[] = []; let base = 0; for (const n of names) out[n] = [];
     for (const o of l) { const g = o.geometry as T.BufferGeometry, c = g.attributes.position.count; N.getNormalMatrix(o.matrixWorld); for (const n of names) { const a = g.getAttribute(n), q = out[n]; for (let i = 0; i < c; i++) { if (n === 'position') { v.fromBufferAttribute(a as T.BufferAttribute, i).applyMatrix4(o.matrixWorld); q.push(v.x, v.y, v.z); } else if (n === 'normal') { v.fromBufferAttribute(a as T.BufferAttribute, i).applyMatrix3(N).normalize(); q.push(v.x, v.y, v.z); } else for (let e = 0; e < a.itemSize; e++) q.push(a.getComponent(i, e)); } } if (g.index) for (let i = 0; i < g.index.count; i++) ix.push(base + g.index.getX(i)); else for (let i = 0; i < c; i++) ix.push(base + i); base += c; }
-    const g = new T.BufferGeometry(); for (const n of names) g.setAttribute(n, new T.Float32BufferAttribute(out[n], out[n].length / base)); g.setIndex(ix); const m = new T.Mesh(g, l[0].material); m.castShadow = l[0].castShadow; m.receiveShadow = l[0].receiveShadow; l.forEach(o => o.removeFromParent()); root.add(m);
+    const g = new T.BufferGeometry(); for (const n of names) g.setAttribute(n, new T.Float32BufferAttribute(out[n], out[n].length / base)); g.setIndex(ix); quads(g); const m = new T.Mesh(g, l[0].material); m.castShadow = l[0].castShadow; m.receiveShadow = l[0].receiveShadow; l.forEach(o => o.removeFromParent()); root.add(m);
   }
 }
 /** Mặt nước. Chừa lỗ ở đoạn hào dẫn xuống hầm vượt sông, nếu không nước sẽ ngập mặt đường. */
@@ -321,15 +342,15 @@ function water(m: T.Material) {
   const q = new T.Mesh(new T.ShapeGeometry(S), m); q.rotation.x = -Math.PI / 2; return q;
 }
 export function buildWorld(S: T.Group, A: Assets, mood: Mood) {
-  md = mood; seed = 11; lod.length = 0; index(); const root = new T.Group(); S.add(root); const dome = sky(A); S.add(dome);
+  md = mood; seed = 11; lod.length = 0; dropLite(); index(); const root = new T.Group(); S.add(root); const dome = sky(A); S.add(dome);
   terrain(root, A); const wm = waterMat(rippleTex(), md); root.add(water(wm.m));
   if (!map.sea) { const s = new T.Shape(), h = new T.Path(); [[-3000, 3000], [3000, 3000], [3000, -3000], [-3000, -3000]].forEach(([x, y], i) => s[i ? 'lineTo' : 'moveTo'](x, y)); [[-479, 1079], [719, 1079], [719, -839], [-479, -839]].forEach(([x, y], i) => h[i ? 'lineTo' : 'moveTo'](x, y)); s.holes.push(h); const f = new T.Mesh(new T.ShapeGeometry(s), new T.MeshLambertMaterial({ color: new T.Color(map.grass).multiplyScalar(.8) })); f.rotation.x = -Math.PI / 2; f.position.y = 2.5; root.add(f); }
   const rt = A.tex.road; rt.wrapT = T.RepeatWrapping; rt.anisotropy = 8;
   // độ ướt: vệt bánh xe và vũng loang bóng hơn phần còn lại
   const wet = canvasTex(256, 512, c => { c.fillStyle = 'rgb(128,118,128)'; c.fillRect(0, 0, 256, 512); c.filter = 'blur(9px)'; for (let i = 0; i < 46; i++) { const x = Math.random() * 256, y = Math.random() * 512, v = 26 + Math.random() * 60 | 0; c.fillStyle = `rgba(128,${v},128,.8)`; for (const o of [-512, 0, 512]) { c.beginPath(); c.ellipse(x, y + o, 8 + Math.random() * 22, 26 + Math.random() * 60, 0, 0, 7); c.fill(); } } for (const x of [36, 74, 112, 146, 184, 222]) { c.fillStyle = 'rgba(128,52,128,.45)'; c.fillRect(x - 7, -20, 14, 560); } c.filter = 'none'; const im = c.getImageData(0, 0, 256, 512); for (let i = 0; i < im.data.length; i += 4) { const k = (Math.random() - .5) * 26; im.data[i] = 128 + (Math.random() - .5) * 200; im.data[i + 1] = clamp(im.data[i + 1] + k, 0, 255); im.data[i + 2] = 128 + (Math.random() - .5) * 200; } c.putImageData(im, 0, 0); }, false); wet.anisotropy = 8;
-  road(root, main, slick(rt, wet, md), 0);
+  const tar = slick(rt, wet, md); road(root, main, tar, 0);
   const dirt = canvasTex(256, 1024, c => { c.fillStyle = '#8d6b45'; c.fillRect(0, 0, 256, 1024); for (let i = 0; i < 16000; i++) { const v = Math.random(); c.fillStyle = v < .5 ? 'rgba(90,62,36,.35)' : 'rgba(190,155,110,.3)'; c.fillRect(Math.random() * 256, Math.random() * 1024, 1 + Math.random() * 4, 2 + Math.random() * 14); } c.fillStyle = 'rgba(60,40,22,.35)'; for (const x of [66, 158]) c.fillRect(x, 0, 32, 1024); });
-  const dm = new T.MeshLambertMaterial({ map: dirt }), sandM = new T.MeshLambertMaterial({ map: dirt, color: '#ffe2ae', emissive: '#6b5230', emissiveIntensity: .5 }); cuts.forEach((c, i) => road(root, c, map.id === 'dn' && i === 1 ? sandM : dm, -.05));
+  const dm = new T.MeshLambertMaterial({ map: dirt }), sandM = new T.MeshLambertMaterial({ map: dirt, color: '#ffe2ae', emissive: '#6b5230', emissiveIntensity: .5 }); cuts.forEach((c, i) => road(root, c, forks[i].wide ? tar : map.id === 'dn' && i === 1 ? sandM : dm, -.05));
   const rm = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }); paths.forEach(p => rails(root, p, rm)); rampMesh(root);
   // cầu Rồng
   if (map.id === 'dn') {
@@ -342,6 +363,7 @@ export function buildWorld(S: T.Group, A: Assets, mood: Mood) {
   const can = new T.Group(), body = new T.Mesh(new T.CapsuleGeometry(.34, .8, 4, 12), new T.MeshStandardMaterial({ color: '#1aa7ff', emissive: '#0a6cff', emissiveIntensity: 1.2, roughness: .25, metalness: .4 })), ring = new T.Mesh(new T.TorusGeometry(.85, .06, 6, 28), new T.MeshBasicMaterial({ color: new T.Color(.6, 2.6, 4.5) })); body.rotation.z = .4; can.add(body, ring);
   const cans = bottles.map(b => { const c = can.clone(); c.position.set(b.x, b.y, b.z); root.add(c); return c; });
   mergeStatic(root);
+  for (const o of [...root.children]) if (o instanceof T.Mesh && !(o instanceof T.InstancedMesh)) { o.geometry.computeBoundingSphere(); const b = o.geometry.boundingSphere!; if (b.radius < 300 && o.position.lengthSq() < 1) lod.push({ m: o, x: b.center.x, z: b.center.z, r: 1150 + b.radius }); }
   // cảnh tĩnh: tính ma trận một lần rồi thôi
   const live = new T.Group(); cans.forEach(c => live.add(c)); S.add(live); root.traverse(o => { o.matrixAutoUpdate = false; o.updateMatrix(); }); root.updateMatrixWorld(true); root.updateMatrixWorld = () => {};
   return { dome, sea: wm.u, cans };

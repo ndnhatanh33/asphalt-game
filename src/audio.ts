@@ -8,14 +8,21 @@ export type Samples = Record<string, AudioBuffer>;
 /** Tên file -> [tần số chu kỳ máy, độ dài vòng lặp] (in ra từ tools/sound/build.py). */
 const LOOP: Record<string, [number, number]> = { eng1: [22.9, 1.26687], eng2: [32.8, 2.16372], eng3: [37, 1.07925], tire: [0, 2.68299], sea: [0, 2.97088] };
 export async function loadSamples(): Promise<Samples> {
-  const c = new OfflineAudioContext(1, 1, 44100), out: Samples = {}; await Promise.all([...Object.keys(LOOP), 'crash', 'music'].map(async n => { try { out[n] = await c.decodeAudioData(await (await fetch(`./assets/snd/${n}.mp3`)).arrayBuffer()); } catch (e) { console.warn('Thiếu âm thanh', n, e); } })); return out;
+  const c = new OfflineAudioContext(1, 1, 44100), out: Samples = {}; await Promise.all([...Object.keys(LOOP), 'crash'].map(async n => { try { out[n] = await c.decodeAudioData(await (await fetch(`./assets/snd/${n}.mp3`)).arrayBuffer()); } catch (e) { console.warn('Thiếu âm thanh', n, e); } })); return out;
 }
 export class Audio {
   private sm: Samples | null = null; private rec: Record<string, { s: AudioBufferSourceNode; g: GainNode }> = {};
   /** Thay tiếng tổng hợp bằng bản thu. */
   use(sm: Samples) {
     this.sm = sm; const go = (n: string, to: AudioNode, a: number, b: number) => { if (!sm[n]) return; const s = this.c.createBufferSource(), g = this.gain(0, to); s.buffer = sm[n]; s.loop = true; s.loopStart = a; s.loopEnd = b; s.connect(g); s.start(0, a); this.rec[n] = { s, g }; };
-    for (const n in LOOP) go(n, n.startsWith('eng') ? this.engLP : this.sfx, .06, .06 + LOOP[n][1]); go('music', this.musLP, 0, sm.music?.duration ?? 0);
+    for (const n in LOOP) go(n, n.startsWith('eng') ? this.engLP : this.sfx, .06, .06 + LOOP[n][1]);
+  }
+  private cur: { n: string; s: AudioBufferSourceNode; g: GainNode } | null = null; private want = '';
+  /** Đổi bài nhạc: tải, chuyển dần sang bài mới rồi bỏ bài cũ khỏi bộ nhớ. */
+  async track(n: string) {
+    if (this.want === n) return; this.want = n; let b: AudioBuffer; try { b = await new OfflineAudioContext(2, 1, 32000).decodeAudioData(await (await fetch(`./assets/snd/${n}.mp3`)).arrayBuffer()); } catch (e) { console.warn('Thiếu nhạc', n, e); if (this.want === n) this.want = this.cur?.n ?? ''; return; }
+    if (this.want !== n) return; const old = this.cur, g = this.gain(0, this.musLP), s = this.c.createBufferSource(); s.buffer = b; s.loop = true; s.connect(g); s.start(); this.to(g.gain, n === "m_menu" ? .55 : .7, old ? .35 : .6); this.cur = { n, s, g }; if (n === 'm_menu') this.to(this.musLP.frequency, 12000, .3);
+    if (old) { this.to(old.g.gain, 0, .3); old.s.stop(this.c.currentTime + 1.6); }
   }
   readonly master: GainNode; readonly sfx: GainNode; readonly mus: GainNode; private musLP: BiquadFilterNode; private noise: AudioBuffer;
   private eng: { s: AudioBufferSourceNode; g: GainNode; base: number }[] = []; private engLP: BiquadFilterNode; private engG: GainNode;
@@ -65,13 +72,20 @@ export class Audio {
     if (s.forest > .4 && now - this.lastBird > .5 + Math.random() * 1.6) { this.lastBird = now; const b = 2600 + Math.random() * 1500; for (let i = 0; i < 3; i++) this.tone('sine', b * (1 + Math.random() * .2), b * .8, .07, .018, now + i * .1, this.sfx); }
     this.lastPost += s.v * dt; if (this.lastPost > 42) { this.lastPost -= 42; if (k > .5) this.burst(.17, 'bandpass', 600 + 900 * k, .13 * k, 1.1, .5); }
     // nhạc: càng nhanh càng dày và sáng
-    const I = cl(k * .72 + (s.boost ? .22 + s.boost * .04 : 0) + (s.drift ? .08 : 0)); this.I += (I - this.I) * Math.min(1, dt * 1.6); this.to(this.musLP.frequency, s.ground ? 700 + 9500 * this.I * this.I : 620, s.ground ? .15 : .1); const m = this.rec.music; if (m) this.to(m.g.gain, .2 + .22 * this.I, .3); else this.music();
+    const I = cl(k * .72 + (s.boost ? .22 + s.boost * .04 : 0) + (s.drift ? .08 : 0)); this.I += (I - this.I) * Math.min(1, dt * 1.6); this.to(this.musLP.frequency, s.ground ? 3200 + 11000 * this.I : 900, s.ground ? .15 : .1); if (this.cur) this.to(this.cur.g.gain, .66 + .16 * this.I, .3); else if (!this.want) this.music();
   }
   private tone(t: OscillatorType, f0: number, f1: number, dur: number, vol: number, at: number, to: AudioNode, atk = .005) { const o = this.c.createOscillator(), g = this.c.createGain(); o.type = t; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), at + dur); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + atk); g.gain.exponentialRampToValueAtTime(.0008, at + dur); o.connect(g); g.connect(to); o.start(at); o.stop(at + dur + .03); }
   private burst(dur: number, t: BiquadFilterType, f: number, vol: number, q = 1, sweep = 1, at = this.c.currentTime, to: AudioNode = this.sfx, atk = .004) { const s = this.c.createBufferSource(), b = this.c.createBiquadFilter(), g = this.c.createGain(); s.buffer = this.noise; b.type = t; b.Q.value = q; b.frequency.setValueAtTime(f, at); b.frequency.exponentialRampToValueAtTime(Math.max(20, f * sweep), at + dur); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + atk); g.gain.exponentialRampToValueAtTime(.0008, at + dur); s.connect(b); b.connect(g); g.connect(to); s.start(at, Math.random()); s.stop(at + dur + .03); }
-  play(e: string) {
-    const t = this.c.currentTime, S = this.sfx;
+  play(e: string, vol = 1) {
+    const t = this.c.currentTime, S = vol < 1 ? this.gain(vol, this.sfx) : this.sfx; if (vol < 1) setTimeout(() => S.disconnect(), 3000);
     const hit = (v: number, rate: number) => { if (!this.sm?.crash) return; const s = this.c.createBufferSource(), g = this.gain(v, S); s.buffer = this.sm.crash; s.playbackRate.value = rate; s.connect(g); s.start(); };
+    if (e === 'pick') [659, 988].forEach((f, i) => this.tone('square', f, f, .12, .07, t + i * .07, S));
+    if (e === 'gun') { this.burst(.07, 'bandpass', 1500 + Math.random() * 500, .75, .8, .4, t, S); this.tone('square', 210, 70, .06, .16, t, S); }
+    if (e === 'launch' || e === 'rocket') { const n = e === 'rocket' ? 3 : 1; for (let i = 0; i < n; i++) this.burst(.9, 'bandpass', 500, .7 / Math.sqrt(n), .7, 5, t + i * .07, S, .03); this.tone('sawtooth', 130, 52, .5, .22, t, S); }
+    if (e === 'mine') { this.tone('square', 330, 220, .09, .12, t, S); this.tone('square', 220, 165, .1, .12, t + .1, S); }
+    if (e === 'shield' || e === 'block') { this.tone('sine', 330, 990, .4, .22, t, S, .05); this.tone('triangle', 660, 1320, .45, .1, t + .05, S, .05); if (e === 'block') hit(.4, 1.8); }
+    if (e === 'warn') for (let i = 0; i < 4; i++) this.tone('square', i % 2 ? 1180 : 880, i % 2 ? 1180 : 880, .11, .13, t + i * .13, S);
+    if (e === 'boom' || e === 'blast') { hit(1, .45 + Math.random() * .15); this.tone('sine', 88, 22, .8, 1, t, S); this.burst(.9, 'lowpass', 2600, 1, .6, .12, t, S); }
     if (e === 'smash') { hit(.4, 1.3 + Math.random() * .6); this.burst(.12, 'bandpass', 900 + Math.random() * 900, .4, 1.2, .5); }
     if (e === 'bump') { hit(.6, 1.1 + Math.random() * .3); this.burst(.15, 'bandpass', 1400, .4, 1, .4); }
     if (e === 'wreck') { hit(1.4, .5); this.tone('sine', 70, 22, .9, 1, t, S); this.burst(.9, 'lowpass', 1800, .8, .6, .2); }

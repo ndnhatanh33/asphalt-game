@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8">
 <title>Đua xe Việt Nam</title>
-<meta name="claude:search" content="Game đua xe 3D kiểu arcade như Asphalt chạy trên trình duyệt điện thoại. Người chơi chọn đường đua Đà Nẵng, TP. Hồ Chí Minh, Cần Thơ hoặc Đà Lạt, chọn trời sáng, hoàng hôn hay tối, đua với 5 đối thủ máy, drift, nitro, bay dốc, hạ gục xe khác, kiếm xu và nâng cấp xe trong garage.">
+<meta name="claude:search" content="Game đua xe 3D kiểu arcade như Asphalt chạy trên trình duyệt điện thoại. Người chơi chọn đường đua Đà Nẵng, TP. Hồ Chí Minh, Cần Thơ hoặc Đà Lạt, chọn trời sáng, hoàng hôn hay tối, đua với 5 đối thủ máy, drift, nitro, bay dốc, bắn súng và tên lửa ở chế độ vũ khí, hạ gục xe khác, kiếm xu và nâng cấp xe trong garage.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@0,500;0,700;1,800&display=swap">
 </head><body>
@@ -17,6 +17,7 @@
     <div class="pad" id="LR"><span id="L">◀</span><span id="R">▶</span></div>
     <button class="pad" id="B">DRIFT<small>giữ để phanh</small></button>
     <button class="pad" id="N">NITRO</button>
+    <button class="pad low" id="F" hidden></button><div id="warn" aria-live="polite"></div>
     <button id="pause" aria-label="Tạm dừng">II</button>
   </div>
   <div class="cover" id="menu" hidden>
@@ -28,14 +29,16 @@
     </section>
     <section id="t-garage" hidden><div id="ups"></div><div class="row" id="cols"></div></section>
     <section id="t-set" hidden>
-      <div class="row"><button id="ctl"></button><button id="mus"></button><button id="sfx"></button><button id="q"></button></div>
+      <div class="row"><button id="ctl"></button><button id="mus"></button><button id="sfx"></button><button id="q"></button><button id="bench">Đo máy</button></div>
+      <textarea id="benchout" rows="8" readonly hidden aria-label="Kết quả đo máy"></textarea>
       <ul id="help">
-        <li><b>◀ ▶</b> lái. Cả nửa trái màn hình đều nhận. Xe tự tăng ga.</li>
+        <li><b>◀ ▶</b> lái. Cả nửa trái màn hình đều nhận. Xe tự tăng ga. Biển vàng chữ U là sắp tới cua tay áo: giữ DRIFT sớm. Biển xanh là ngã ba, bám lề bên nào thì rẽ bên đó.</li>
         <li><b>DRIFT</b> giữ khi vào cua gắt để bẻ gấp hơn và nạp nitro. Không đang bẻ lái thì nút này là phanh. Chạm đúp để xoay 360°.</li>
         <li><b>NITRO</b> chạm để tăng tốc. Chạm lần nữa lúc nút sáng xanh để có nitro hoàn hảo. Chạm đúp khi đầy bình để có nitro sốc.</li>
         <li><b>Va chạm</b> làm mất tốc độ và hỏng xe. Thanh đỏ đầy là nát xe. Muốn hạ gục xe khác thì phải nitro hai nấc trở lên, hoặc bay đè lên.</li>
+        <li><b>Đua vũ khí</b> cán hộp cam để nhặt, chạm nút trên NITRO để bắn. Tên lửa tự bám xe trước, hỏa tiễn bắn thẳng 3 quả, mìn thả phía sau. Bị tên lửa đuổi thì bật khiên hoặc xoay 360° đúng lúc nó tới gần.</li>
       </ul>
-      <small id="cred">Xe: “Car Concept” của Eric Chadwick, Darmstadt Graphics Group GmbH (CC BY 4.0, đã chỉnh sửa). Tiếng lốp: Tom Haigh (CC BY 3.0). Trời, cây, vân đá: Poly Haven (CC0). Động cơ, va chạm, sóng biển, nhạc “Cyber Runner” của Ansimuz: CC0 từ OpenGameArt.</small>
+      <small id="cred">Xe: “Car Concept” của Eric Chadwick, Darmstadt Graphics Group GmbH (CC BY 4.0, đã chỉnh sửa). Tiếng lốp: Tom Haigh (CC BY 3.0). Trời, cây, vân đá: Poly Haven (CC0). Động cơ, va chạm, sóng biển, nhạc của MintoDog, Zane Little Music, vitalezzz, Ansimuz: CC0 từ OpenGameArt.</small>
     </section>
   </div>
   <div class="cover mid" id="paused" hidden><h1>Tạm dừng</h1><div class="row"><button class="hot" id="cont">Chạy tiếp</button><button id="again">Đua lại</button><button id="home">Về menu</button></div></div>

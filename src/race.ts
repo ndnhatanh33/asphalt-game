@@ -1,23 +1,23 @@
 // Đối thủ và luật đua: máy lái dùng đúng vật lý của người chơi, va chạm xe với xe, xếp hạng, về đích. Toán thuần.
-import { main, ramps, clamp, wrapAngle } from './track.ts';
+import { main, forks, ramps, clamp, wrapAngle } from './track.ts';
 import { Car, steerFor, type Input } from './car.ts';
 import type { Street } from './street.ts';
 
 export const NAMES = ['Minh Tốc', 'Hải Drift', 'Lan Nitro', 'Tú Bay', 'Khoa Gió'];
 export const LEVELS = ['Dễ', 'Vừa', 'Khó'] as const;
-export interface Rival { car: Car; name: string; lane: number; skill: number; wish: number; think: number; tap: number; brave: number; done: number }
+export interface Rival { car: Car; name: string; lane: number; skill: number; wish: number; think: number; tap: number; brave: number; done: number; /** nhánh định rẽ */ fork: number; seen: number }
 export interface Row { name: string; me: boolean; time: number; prog: number }
 
 export class Race {
-  rivals: Rival[] = []; /** thời gian đua */ t = 0; done = 0; laps: number; me: Car; street: Street | null;
+  rivals: Rival[] = []; /** thời gian đua */ t = 0; done = 0; laps: number; level: number; me: Car; street: Street | null;
   private seed = 5; private rnd = (a = 0, b = 1) => { this.seed = this.seed * 16807 % 2147483647; return a + (b - a) * this.seed / 2147483647; };
   constructor(me: Car, n: number, level: number, laps: number, street: Street | null = null) {
-    this.me = me; this.street = street; this.laps = laps; const base = [.885, .945, .995][level];
-    for (let i = 0; i < n; i++) { const car = new Car(); this.rivals.push({ car, name: NAMES[i], lane: 0, skill: base - i * .012, wish: 0, think: 0, tap: 0, brave: this.rnd(.2, .9), done: 0 }); }
+    this.me = me; this.street = street; this.laps = laps; this.level = level; const base = [.885, .945, .995][level];
+    for (let i = 0; i < n; i++) { const car = new Car(); this.rivals.push({ car, name: NAMES[i], lane: 0, skill: base - i * .012, wish: 0, think: 0, tap: 0, brave: this.rnd(.2, .9), done: 0, fork: -1, seen: -1 }); }
     this.reset();
   }
   reset() {   // người chơi xuất phát cuối hàng
-    this.t = this.done = 0; const n = this.rivals.length; this.rivals.forEach((r, i) => { r.car.reset(8 + i * 7, i % 2 ? 2.8 : -2.8); r.done = 0; r.wish = r.car.p.d; }); this.me.reset(8 + n * 7, n % 2 ? 2.8 : -2.8);
+    this.t = this.done = 0; const n = this.rivals.length; this.rivals.forEach((r, i) => { r.car.reset(8 + i * 7, i % 2 ? 2.8 : -2.8); r.done = 0; r.fork = r.seen = -1; r.wish = r.car.p.d; }); this.me.reset(8 + n * 7, n % 2 ? 2.8 : -2.8);
   }
   private drive(r: Rival, dt: number): Input {
     const c = r.car, v = c.v, L = main.length; r.think -= dt;
@@ -28,7 +28,9 @@ export class Race {
       for (const o of this.street?.vehs ?? []) if (!o.fly) block(o.s, o.d, 3.6, 75); for (const o of [this.me, ...this.rivals.map(q => q.car)]) if (o !== c && o.path === c.path && o.v < v + 2) block(o.p.s, o.p.d, 2.7, 26);
       r.wish = clamp(to, -hw, hw);
     }
-    const a = c.path.at(c.p.s + v * .55), b = c.path.at(c.p.s + v * .25), ta = Math.atan2(b.tx, -b.tz), e = r.wish - c.p.d, need = b.curv * v + wrapAngle(ta + clamp(e * .055, -.2, .2) - c.course) * 2.4, cap = 58 / Math.max(18, v), sharp = Math.max(Math.abs(b.curv), Math.abs(a.curv));
+    // ngã ba: mỗi lần tới tự chọn nhánh
+    let into = false; if (c.path === main) { const k = forks.findIndex(f => c.p.s > f.s - 150 && c.p.s < f.s + 70); if (k !== r.seen) { r.seen = k; r.fork = k >= 0 && this.rnd() < (forks[k].wide ? .5 : .3) ? k : -1; } if (r.fork >= 0) { const f = forks[r.fork]; r.wish = f.side * (c.p.s < f.s - 5 ? main.at(c.p.s).hw - 2.6 : 30); into = true; } } else { r.wish = clamp(r.wish, -3, 3); r.seen = r.fork = -1; }
+    const a = c.path.at(c.p.s + v * .55), b = c.path.at(c.p.s + v * .25), ta = Math.atan2(b.tx, -b.tz), e = r.wish - c.p.d, need = b.curv * v + wrapAngle(ta + clamp(e * .055, into ? -.42 : -.2, into ? .42 : .2) - c.course) * 2.4, cap = 58 / Math.max(18, v), sharp = Math.max(Math.abs(b.curv), Math.abs(a.curv));
     r.tap -= dt; let nitro = false; if (!c.boost && c.nitro > .55 && sharp < .005 && r.tap <= 0) { nitro = true; r.tap = this.rnd(.5, .9); } else if (c.boost === 1 && r.tap <= 0 && r.tap > -.1) nitro = true;
     return { steer: steerFor(c, need), brake: v > 34 && Math.abs(b.curv) * v > cap * .92, nitro };
   }
@@ -47,9 +49,11 @@ export class Race {
       const q = a.p, al = dx * q.tx + dz * q.tz, la = -dx * q.tz + dz * q.tx, ox = 2 - Math.abs(la), oz = 4.3 - Math.abs(al); if (ox <= 0 || oz <= 0) continue; const sg = Math.sign(la || 1);
       const [f, r] = al > 0 ? [b, a] : [a, b], dv = r.v - f.v, ram = r.boost > 1 && dv > 4;
       if (ram && (r === this.me || f === this.me)) { r.events.push('takedown'); r.nitro = Math.min(1, r.nitro + .2); f.crash(sg); f.v = Math.max(f.v, r.v * .9); continue; }   // nitro mạnh húc trúng: hạ gục
+      // tách hai xe ra rồi trao đổi động lượng (hai xe nặng như nhau, độ nảy 0,25)
       const push = Math.min(ox, .5) / 2; a.x += q.tz * push * sg; a.z -= q.tx * push * sg; b.x -= q.tz * push * sg; b.z += q.tx * push * sg;
-      if (ox > .7 && dv > 0) { const m = (r.v + f.v) / 2; r.v = m - .5; f.v = m + 1.5; if (r.hit <= 0 && dv > 6) { r.hit = .5; r.hurt(dv * .008); r.events.push('bump'); f.events.push('bump'); f.jolt = sg * .1; } }
-      else { a.course -= sg * .012; b.course += sg * .012; if (a.hit <= 0) { a.hit = .45; a.jolt = -sg * .1; b.jolt = sg * .1; a.events.push('bump'); a.v *= .985; b.v *= .985; } }
+      const lat = (c: Car) => c.v * Math.sin(c.course - Math.atan2(c.p.tx, -c.p.tz)), E = .625;
+      if (ox > .7 && dv > 0) { const J = dv * E, off = clamp((r === a ? la : -la) / 2, -1, 1); r.push(-J, 0, -off * dv * .07); f.push(J, 0, off * dv * .12); if (r.hit <= 0 && dv > 5) { r.hit = .5; r.hurt(dv * .009); f.hurt(dv * .006); r.events.push('bump'); f.events.push('bump'); } }
+      else { const vn = (lat(a) - lat(b)) * sg; if (vn > 0) { const J = vn * E * sg, lever = clamp(al / 3, -1, 1); a.push(0, -J, lever * J * -.09); b.push(0, J, lever * J * -.09); if (a.hit <= 0 && vn > 2) { a.hit = .45; a.events.push('bump'); b.events.push('bump'); a.hurt(vn * .006); b.hurt(vn * .006); a.v *= .99; b.v *= .99; } } }
     }
   }
   /** Bảng xếp hạng: ai xong trước đứng trước, còn lại theo quãng đường. */

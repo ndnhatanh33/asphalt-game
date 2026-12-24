@@ -7,7 +7,12 @@
 | [Drag racing sfx](https://opengameart.org/content/drag-racing-sfx) | Fun Gi Development | CC0 | Tách thành 3 vòng lặp theo vòng tua |
 | [Crash collision](https://opengameart.org/content/crash-collision) | qubodup | CC0 | Nén mp3 |
 | [Beach ocean waves](https://opengameart.org/content/beach-ocean-waves) | jasinski, qubodup đăng | CC0 | Cắt vòng lặp |
-| [Cyber Runner](https://opengameart.org/content/cyber-runner-music) | Ansimuz | CC0 | Nén mp3 |
+| [Cyber Runner](https://opengameart.org/content/cyber-runner-music) | Ansimuz | CC0 | Nén mp3, chỉnh âm lượng (`m_arms`) |
+| [Sky Blue Street](https://opengameart.org/content/sky-blue-street) | MintoDog | CC0 | Nén mp3, chỉnh âm lượng (`m_dn, m_dn2`) |
+| [Neon sign Circuit](https://opengameart.org/content/neon-sign-circuit) | MintoDog | CC0 | Nén mp3, chỉnh âm lượng (`m_hcm, m_hcm2`) |
+| [Hot Roadway](https://opengameart.org/content/hot-roadway) | MintoDog | CC0 | Nén mp3, chỉnh âm lượng (`m_ct, m_ct2`) |
+| [A Flawless Getaway](https://opengameart.org/content/a-flawless-getaway) | vitalezzz | CC0 | Nén mp3, chỉnh âm lượng (`m_dl`) |
+| [Midnight Cruiser](https://opengameart.org/content/midnight-cruiser) | Zane Little Music | CC0 | Nén mp3, chỉnh âm lượng (`m_menu`) |
 | Trời: [kloofendal_48d_partly_cloudy_puresky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky), [belfast_sunset_puresky](https://polyhaven.com/a/belfast_sunset_puresky), [qwantani_moonrise_puresky](https://polyhaven.com/a/qwantani_moonrise_puresky) | Poly Haven | CC0 | Nén dải sáng, xuất JPG |
 | Cây: [island_tree_01](https://polyhaven.com/a/island_tree_01), [tree_small_02](https://polyhaven.com/a/tree_small_02), [fir_sapling_medium](https://polyhaven.com/a/fir_sapling_medium), [pine_sapling_medium](https://polyhaven.com/a/pine_sapling_medium), [jacaranda_tree](https://polyhaven.com/a/jacaranda_tree) | Poly Haven | CC0 | Dựng thành ảnh phẳng, bản hoa đỏ đổi màu |
 | Vân bề mặt: [leafy_grass](https://polyhaven.com/a/leafy_grass), [sparse_grass](https://polyhaven.com/a/sparse_grass), [aerial_grass_rock](https://polyhaven.com/a/aerial_grass_rock), [marble_cliff_01](https://polyhaven.com/a/marble_cliff_01), [asphalt_track](https://polyhaven.com/a/asphalt_track), [clean_asphalt](https://polyhaven.com/a/clean_asphalt) | Poly Haven | CC0 | Trộn, chỉnh màu, thu nhỏ |
