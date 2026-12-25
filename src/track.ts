@@ -6,6 +6,9 @@ export type Pt = [x: number, y: number, z: number];
 export interface Proj { i: number; s: number; d: number; y: number; tx: number; tz: number; slope: number; curv: number }
 export interface Ramp { path: Path; s0: number; len: number; d: number; w: number; h: number; spin: -1 | 0 | 1 }
 
+/** Thảm tăng tốc trên mặt đường. */
+export interface Pad { path: Path; s0: number; len: number; d: number; w: number }
+
 const STEP = 2;
 export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 export const smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -54,6 +57,10 @@ export class Path {
     }
     const c: number[] = []; for (let i = 0; i < this.n; i++) { const a = this.idx(i - 1), b = this.idx(i + 1); c.push((this.tx[a] * this.tz[b] - this.tz[a] * this.tx[b]) / (2 * this.ds)); }
     for (let i = 0; i < this.n; i++) { let v = 0; for (let k = -4; k <= 4; k++) v += c[this.idx(i + k)]; this.curv.push(v / 9); }
+    if (closed) {   // nới rộng ở cua gắt cho dễ ôm cua, chuyển tiếp êm, không lấn quá tâm cua
+      let w = this.curv.map((_, i) => { let k = 0; for (let j = -10; j <= 10; j++) k = Math.max(k, Math.abs(this.curv[this.idx(i + j)])); return k > .012 ? Math.min(1.4 * smooth(.012, .032, k), Math.max(0, 1 / k - 2.8 - this.hw[i])) : 0; });
+      for (let r = 0; r < 3; r++) w = w.map((_, i) => { let v = 0; for (let j = -5; j <= 5; j++) v += w[this.idx(i + j)]; return v / 11; }); this.hw = this.hw.map((h, i) => h + w[i]);
+    }
   }
   smoothY(times: number) { for (let r = 0; r < times; r++) this.y = this.y.map((v, i) => (this.y[this.idx(i - 1)] + 2 * v + this.y[this.idx(i + 1)]) / 4); }
   idx(i: number) { return this.closed ? ((i % this.n) + this.n) % this.n : clamp(i, 0, this.n - 1); }
@@ -78,7 +85,7 @@ export class Path {
 }
 
 // ---- Màn đua đang dùng ---- (live binding: gọi setMap thì mọi nơi import đều thấy giá trị mới)
-export let map: MapDef, main: Path, cuts: Path[], paths: Path[], ramps: Ramp[], bottles: { x: number; y: number; z: number }[], START = 0;
+export let map: MapDef, main: Path, cuts: Path[], paths: Path[], ramps: Ramp[], pads: Pad[], bottles: { x: number; y: number; z: number }[], START = 0;
 /** Hầm: a..b là quãng đường, rock = hang đá. */
 export let tunnels: { a: number; b: number; rock: boolean }[] = [];
 /** Đoạn cầu do game tự dựng lan can: gold = Cầu Vàng. */
@@ -88,12 +95,20 @@ export let forks: { s: number; e: number; side: number; name: string; wide: bool
 let marks: [number, Zone][] = [];
 export function setMap(id: MapId) {
   const m = map = MAPS[id]; main = new Path(m.ctrl, true, m.width); const S = (p: [number, number]) => main.project(p[0], p[1]).s;
+  // gập ghềnh: cộng thêm các gợn đồi trọn chu kỳ nên hai đầu vẫn liền mạch
+  for (const [x0, z0, x1, z1, amp, len] of m.waves ?? []) { const a = S([x0, z0]), L = (S([x1, z1]) - a + main.length) % main.length, n = Math.max(1, Math.round(L / len)); for (let i = 0; i < main.n; i++) { const u = ((i * main.ds - a + main.length) % main.length) / L; if (u < 1) main.y[i] += amp * (.5 - .5 * Math.cos(u * n * 2 * Math.PI)); } }
   START = S(m.start); marks = m.marks.map(([x, z, n], i) => [i ? S([x, z]) : 0, n]);
   tunnels = m.tunnels.map(t => ({ a: S(t.a), b: S(t.b), rock: !!t.rock })); bridges = m.bridges.map(t => ({ a: S(t.a), b: S(t.b), gold: !!t.gold }));
   cuts = m.cuts.map(c => new Path(c, false, () => m.wide.includes(m.cuts.indexOf(c)) ? 7.4 : 5.5)); paths = [main, ...cuts];
   for (const cut of cuts) for (let i = 0; i < cut.n; i++) { const p = main.project(cut.x[i], cut.z[i]); cut.y[i] = p.y + (cut.y[i] - p.y) * smooth(12, 34, Math.abs(p.d)); }   // độ cao khớp đường chính ở hai đầu
   forks = cuts.map((c, i) => { const q = c.at(60); return { s: main.project(c.x[0], c.z[0]).s, e: main.project(c.x[c.n - 1], c.z[c.n - 1]).s, side: Math.sign(main.project(q.x, q.z).d) || 1, name: m.cutNames[i], wide: m.wide.includes(i) }; });
   ramps = m.ramps.map(([k, x, z, d, w, len, h, spin]) => ({ path: paths[k], s0: paths[k].project(x, z).s, len, d, w, h, spin: spin as -1 | 0 | 1 }));
+  // thảm tăng tốc: đặt ở đoạn thẳng, xen kẽ trái, giữa, phải, tránh dốc và ngã ba
+  pads = []; for (let s = START + 130, k = 0; s < START + main.length - 60; s += 10) {
+    const w = s % main.length, dist = (a: number) => ((w - a + main.length * 1.5) % main.length) - main.length / 2; let ok = true; for (let e = -10; e <= 50; e += 10) if (Math.abs(main.at(s + e).curv) > .0075) ok = false;
+    if (!ok || ramps.some(r => r.path === main && dist(r.s0) > -60 && dist(r.s0) < r.len + 45) || forks.some(f => Math.abs(dist(f.s) - 20) < 75 || Math.abs(dist(f.e)) < 60)) continue; pads.push({ path: main, s0: w, len: 11, d: [-.48, .48, 0][k++ % 3] * main.at(s).hw, w: 3.6 }); s += 250;
+  }
+  cuts.forEach((c, i) => { if (forks[i].wide) for (const s of [c.length * .3, c.length * .8]) if (!ramps.some(r => r.path === c && s > r.s0 - 40 && s < r.s0 + r.len + 50)) pads.push({ path: c, s0: s, len: 11, d: 0, w: 3.6 }); });
   bottles = m.bottles.map(([i, x, z, d]) => { const path = paths[i], p = path.at(path.project(x, z).s, d); return { x: p.x, y: p.y + 1, z: p.z }; });
 }
 export const zoneAt = (s: number): Zone => { s = ((s % main.length) + main.length) % main.length; let z = marks[marks.length - 1][1]; for (const [a, n] of marks) if (s >= a) z = n; return z; };

@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { map, main, cuts, forks, paths, ramps, rampHeight, bottles, insideOther, smooth, clamp, BRIDGE, START, overBridge, zoneAt, zone, tunnels, inTunnel, bridges, onBridge, type Path } from './track.ts';
+import { map, main, cuts, forks, paths, ramps, pads, rampHeight, bottles, insideOther, smooth, clamp, BRIDGE, START, overBridge, zoneAt, zone, tunnels, inTunnel, bridges, onBridge, type Path } from './track.ts';
 import { ZI, type MapDef } from './maps.ts';
 import { dim, type Street, type Kind, type VKind } from './street.ts';
 import { slick, dropLite, waterMat, rocky, carMat } from './light.ts';
@@ -78,15 +78,17 @@ function rippleTex() {   // normal map sóng, lặp được
 /* ---------- Mặt đường, lan can, dốc ---------- */
 const STEP = 90;   // số mẫu mỗi mảnh (180 m)
 function road(root: T.Group, path: Path, mat: T.Material, lift: number) {
-  const N = path.closed ? path.n : path.n - 1;
+  const N = path.closed ? path.n : path.n - 1, avg = (a: number[], r: number) => a.map((_, i) => { let v = 0; for (let j = -r; j <= r; j++) v += a[path.idx(i + j)]; return v / (2 * r + 1); });
+  // vệt cao su trên đường chạy lý tưởng: ngoài - trong - ngoài qua mỗi khúc cua
+  const near = avg(path.curv, 5), wide = avg(avg(path.curv, 26), 10), line = near.map((c, i) => .5 + clamp((c * 1.5 - wide[i] * 1.6) * 20, -.3, .3)), gum = avg(path.curv.map(c => smooth(.004, .016, Math.abs(c))), 14);
   for (let a = 0; a < N; a += STEP) {
-    const p: number[] = [], n: number[] = [], uv: number[] = [], oc: number[] = [], li: number[] = [], ix: number[] = [], m = Math.min(STEP, N - a);
+    const p: number[] = [], n: number[] = [], uv: number[] = [], oc: number[] = [], li: number[] = [], ru: number[] = [], ix: number[] = [], m = Math.min(STEP, N - a);
     for (let k = 0; k <= m; k++) {
       const i = path.idx(a + k), hw = path.hw[i] + .1, rx = -path.tz[i], rz = path.tx[i], y = path.y[i] + lift, v = (a + k) * path.ds / 40;
-      for (const [d, dy, u] of [[-hw - .6, -3, 0], [-hw, 0, 0], [0, 0, .5], [hw, 0, 1], [hw + .6, -3, 1]]) { p.push(path.x[i] + rx * d, y + dy, path.z[i] + rz * d); n.push(0, 1, 0); uv.push(u, v); oc.push(path === main ? 1 - dim((a + k) * path.ds) : 1); li.push(path === main && !inTunnel((a + k) * path.ds) && !onBridge((a + k) * path.ds)?.gold ? 1 : 0); }
+      for (const [d, dy, u] of [[-hw - .6, -3, 0], [-hw, 0, 0], [0, 0, .5], [hw, 0, 1], [hw + .6, -3, 1]]) { p.push(path.x[i] + rx * d, y + dy, path.z[i] + rz * d); n.push(0, 1, 0); uv.push(u, v); ru.push(line[i], gum[i]); oc.push(path === main ? 1 - dim((a + k) * path.ds) : 1); li.push(path === main && !inTunnel((a + k) * path.ds) && !onBridge((a + k) * path.ds)?.gold ? 1 : 0); }
       if (k < m) for (let q = 0; q < 4; q++) { const o = k * 5 + q; ix.push(o, o + 1, o + 5, o + 1, o + 6, o + 5); }
     }
-    const g = new T.BufferGeometry(); set(g, p, n, uv); g.setAttribute('occ', new T.Float32BufferAttribute(oc, 1)); g.setAttribute('lit', new T.Float32BufferAttribute(li, 1)); g.setIndex(ix); const q = new T.Mesh(g, mat); q.receiveShadow = true; root.add(q);
+    const g = new T.BufferGeometry(); set(g, p, n, uv); g.setAttribute('occ', new T.Float32BufferAttribute(oc, 1)); g.setAttribute('lit', new T.Float32BufferAttribute(li, 1)); g.setAttribute('rub', new T.Float32BufferAttribute(ru, 2)); g.setIndex(ix); const q = new T.Mesh(g, mat); q.receiveShadow = true; root.add(q);
   }
 }
 function rails(root: T.Group, path: Path, mat: T.Material) {
@@ -109,9 +111,27 @@ function rails(root: T.Group, path: Path, mat: T.Material) {
     if (!ix.length) continue; const g = new T.BufferGeometry(); set(g, p, undefined, undefined, k); g.setIndex(ix); g.computeVertexNormals(); const q = new T.Mesh(g, mat); q.castShadow = q.receiveShadow = true; root.add(q);
   }
 }
+/** Gờ đỏ trắng sát mép ở khúc cua, dải đèn dẫn hướng trên tường ngoài cua, và thảm tăng tốc. */
+function trims(root: T.Group) {
+  const cv = main.curv.map((_, i) => { let v = 0; for (let j = -6; j <= 6; j++) v += main.curv[main.idx(i + j)]; return v / 13; }), p: number[] = [], n: number[] = [], k: number[] = [], lp: number[] = [], lk: number[] = [], c = new T.Color(), at = (i: number, d: number, y: number) => { const q = main.idx(i); return [main.x[q] - main.tz[q] * d, main.y[q] + y, main.z[q] + main.tx[q] * d]; };
+  const put = (P: number[], K: number[], q: number[][], col: T.Color, N?: number[]) => { for (const e of [0, 1, 2, 1, 3, 2]) { P.push(...q[e]); K.push(col.r, col.g, col.b); N?.push(0, 1, 0); } }, flush = () => { for (const [P, K, m] of [[p, k, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })], [lp, lk, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })]] as const) if (P.length) { const g = new T.BufferGeometry(); set(g, P.splice(0), P === p ? n.splice(0) : undefined, undefined, K.splice(0)); root.add(new T.Mesh(g, m)); } };
+  for (let i = 0; i < main.n; i++) {
+    if (i % 100 === 0) flush(); if (Math.abs(cv[i]) < .006) continue; const s = i * main.ds, side = Math.sign(cv[i]), hw = main.hw[i], hw2 = main.hw[main.idx(i + 1)];
+    for (const sd of [side, -side]) {
+      const e = at(i, sd * (hw + .3), 0); if (insideOther(main, e[0], e[2], 2.5) || overBridge(e[0], e[2])) continue; const w = sd === side ? 1.15 : .75; c.set((i >> 1) % 2 ? '#c81e16' : '#f1ede4'); put(p, k, [at(i, sd * (hw - w), .03), at(i, sd * hw, .09), at(i + 1, sd * (hw2 - w), .03), at(i + 1, sd * hw2, .09)], c, n);
+      if (sd !== side && !onBridge(s) && i % 4 < 3) { const L = md.lamp > .5 ? 1 : .55; c.setRGB(2.6 * L, .95 * L, .12 * L); put(lp, lk, [at(i, sd * (hw + .3), .56), at(i, sd * (hw + .33), .74), at(i + 1, sd * (hw2 + .3), .56), at(i + 1, sd * (hw2 + .33), .74)], c); }
+    }
+  }
+  flush();
+}
+function padMesh(root: T.Group) {
+  const t = canvasTex(128, 128, c => { c.clearRect(0, 0, 128, 128); c.fillStyle = 'rgba(0,70,120,.55)'; c.fillRect(0, 0, 128, 128); c.strokeStyle = '#8ff2ff'; c.lineWidth = 20; c.beginPath(); c.moveTo(22, 92); c.lineTo(64, 42); c.lineTo(106, 92); c.stroke(); c.fillStyle = '#e8fdff'; c.fillRect(0, 0, 7, 128); c.fillRect(121, 0, 7, 128); }), p: number[] = [], uv: number[] = [], ix: number[] = [], NS = 6;
+  for (const o of pads) for (let i = 0; i <= NS; i++) { for (const e of [-.5, .5]) { const q = o.path.at(o.s0 + o.len * i / NS, o.d + e * o.w); p.push(q.x, q.y + .045, q.z); uv.push(e + .5, i / NS * 4); } if (i < NS) { const b = p.length / 3 - 2; ix.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); } }
+  const g = new T.BufferGeometry(); set(g, p, undefined, uv); g.setIndex(ix); const m = new T.Mesh(g, new T.MeshBasicMaterial({ map: t, color: new T.Color(1.5, 1.7, 1.9), transparent: true, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 })); m.renderOrder = 1; root.add(m); return t;
+}
 function rampMesh(root: T.Group) {
   const tex = canvasTex(256, 256, c => { c.fillStyle = '#1d2733'; c.fillRect(0, 0, 256, 256); c.strokeStyle = '#ffb21a'; c.lineWidth = 30; for (const y of [70, 198]) { c.beginPath(); c.moveTo(40, y + 34); c.lineTo(128, y - 34); c.lineTo(216, y + 34); c.stroke(); } c.fillStyle = '#e9e4d8'; c.fillRect(0, 0, 10, 256); c.fillRect(246, 0, 10, 256); });
-  const m = new T.MeshLambertMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: .35 }), sm = new T.MeshLambertMaterial({ color: '#39424c', side: T.DoubleSide });
+  const m = new T.MeshLambertMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: .35 }), sm = new T.MeshLambertMaterial({ color: '#39424c', side: T.DoubleSide }), lip = new T.MeshBasicMaterial({ color: new T.Color(1.5, .62, .08), side: T.DoubleSide });
   for (const r of ramps) {
     const NS = 16, ND = 6, p: number[] = [], uv: number[] = [], ix: number[] = [], sp: number[] = [], at = (i: number, j: number) => { const s = r.s0 + r.len * i / NS, d = r.d + r.w * (j / ND - .5), q = r.path.at(s, d); return [q.x, q.y + .04 + rampHeight(r.path, r.s0 + r.len * clamp(i / NS, 1e-4, 1 - 1e-4), r.d + r.w * clamp(j / ND - .5, -.4999, .4999)).h, q.z, q.y] as const; };
     for (let i = 0; i <= NS; i++) for (let j = 0; j <= ND; j++) { const q = at(i, j); p.push(q[0], q[1], q[2]); uv.push(j / ND, i / NS * r.len / 6); if (i < NS && j < ND) { const a = i * (ND + 1) + j; ix.push(a, a + 1, a + ND + 1, a + 1, a + ND + 2, a + ND + 1); } }
@@ -119,6 +139,8 @@ function rampMesh(root: T.Group) {
     for (let i = 0; i < NS; i++) for (const j of [0, ND]) quad(at(i, j), at(i + 1, j)); for (let j = 0; j < ND; j++) quad(at(NS, j), at(NS, j + 1));
     const g = new T.BufferGeometry(); set(g, p, undefined, uv); g.setIndex(ix); g.computeVertexNormals(); const a = new T.Mesh(g, m); a.receiveShadow = true; root.add(a);
     const h = new T.BufferGeometry(); set(h, sp); h.computeVertexNormals(); const b = new T.Mesh(h, sm); b.castShadow = true; root.add(b);
+    // gờ dẫn hai bên mép dốc
+    { const e: number[] = []; for (let i = 0; i < NS; i++) for (const j of [0, ND]) { const A = at(i, j), B = at(i + 1, j); for (const [P, y] of [[A, 0], [B, 0], [B, .34], [A, 0], [B, .34], [A, .34]] as const) e.push(P[0], P[1] + y - .02, P[2]); } const g = new T.BufferGeometry(); set(g, e); g.computeVertexNormals(); root.add(new T.Mesh(g, lip)); }
   }
 }
 
@@ -259,7 +281,7 @@ export function streetView(S: T.Group, A: Assets, st: Street) {
 export function rivalView(S: T.Group, A: Assets, cols: string[]) {
   const m = new T.InstancedMesh(merged(A.rival), carMat(new T.MeshStandardMaterial({ roughness: .3, metalness: .3, envMapIntensity: 1.2, side: T.DoubleSide })), cols.length), vb = new T.InstancedMesh(new T.PlaneGeometry(6, 8).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: A.tex.shadow, transparent: true, depthWrite: false, color: 0, polygonOffset: true, polygonOffsetFactor: -4 }), cols.length); m.frustumCulled = vb.frustumCulled = false; cols.forEach((c, i) => m.setColorAt(i, new T.Color(c))); S.add(m, vb);
   const M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(0, 0, 0, 'YXZ'), P = new T.Vector3(), O = new T.Vector3(1, 1, 1), Z0 = new T.Vector3(0, 0, 0);
-  return (cars: Car[], t: number) => { cars.forEach((c, i) => { const blink = c.inv > 0 && Math.sin(t * 40) > .3; Q.setFromEuler(E.set(c.pitch, -c.heading, -c.roll + (c.drift ? -c.drift * .06 : c.steer * .03) + c.jolt)); m.setMatrixAt(i, M.compose(P.set(c.x, c.y + (c.rolls ? Math.sin(c.air / c.airT * Math.PI) * .5 : 0), c.z), Q, blink ? Z0 : O)); Q.setFromEuler(E.set(0, -c.heading, 0)); vb.setMatrixAt(i, M.compose(P.set(c.x, c.p.y + .035, c.z), Q, O)); }); m.count = vb.count = cars.length; m.instanceMatrix.needsUpdate = vb.instanceMatrix.needsUpdate = true; };
+  return (cars: Car[], t: number) => { cars.forEach((c, i) => { const blink = c.inv > 0 && Math.sin(t * 40) > .3; Q.setFromEuler(E.set(c.pitch, -c.heading, c.bank - c.roll + (c.drift ? -c.drift * .06 : c.steer * .03) + c.jolt)); m.setMatrixAt(i, M.compose(P.set(c.x, c.y + c.hover + (c.rolls ? Math.sin(c.air / c.airT * Math.PI) * .5 : 0), c.z), Q, blink ? Z0 : O)); Q.setFromEuler(E.set(0, -c.heading, 0)); vb.setMatrixAt(i, M.compose(P.set(c.x, c.p.y + .035, c.z), Q, O)); }); m.count = vb.count = cars.length; m.instanceMatrix.needsUpdate = vb.instanceMatrix.needsUpdate = true; };
 }
 
 function signs(root: T.Group) {
@@ -280,7 +302,7 @@ function signs(root: T.Group) {
     }
     const c = cuts[i]; for (let s = 10; s < c.length / 2; s += 2) { const a = c.at(s), p = main.project(a.x, a.z); if (Math.abs(p.d) < main.halfWidth(p.i) + a.hw + 3) continue; const e = main.at(p.s, f.side * (main.halfWidth(p.i) + (Math.abs(p.d) - main.halfWidth(p.i) - a.hw) / 2)); const nose = noseT ??= canvasTex(256, 256, k => { k.fillStyle = '#ffc400'; k.fillRect(0, 0, 256, 256); k.strokeStyle = '#17181c'; k.lineWidth = 30; for (const d of [-1, 1]) { k.beginPath(); k.moveTo(128 + d * 28, 40); k.lineTo(128 + d * 96, 128); k.lineTo(128 + d * 28, 216); k.stroke(); } }); board(3, 3, e.x, e.y + 2.2, e.z, Math.atan2(-p.tx, -p.tz), nose); pole(e.x, e.y - 2, e.z, 3); break; }
   }
-  { let busy = -1; const tex = [true, false].map(right => canvasTex(256, 256, c => { c.translate(128, 128); c.rotate(Math.PI / 4); c.fillStyle = '#ffc400'; c.fillRect(-88, -88, 176, 176); c.lineWidth = 8; c.strokeStyle = '#17181c'; c.strokeRect(-78, -78, 156, 156); c.rotate(-Math.PI / 4); if (!right) c.scale(-1, 1); c.lineWidth = 18; c.beginPath(); c.moveTo(-34, 62); c.lineTo(-34, -14); c.arc(0, -14, 34, Math.PI, 0); c.lineTo(34, 26); c.stroke(); c.fillStyle = '#17181c'; c.beginPath(); c.moveTo(6, 18); c.lineTo(62, 18); c.lineTo(34, 58); c.fill(); }));
+  { let busy = -1; const tex = [true, false].map(right => canvasTex(256, 256, c => { c.fillStyle = '#ffc400'; c.fillRect(0, 0, 256, 256); c.translate(128, 128); c.rotate(Math.PI / 4); c.fillStyle = '#ffc400'; c.fillRect(-88, -88, 176, 176); c.lineWidth = 8; c.strokeStyle = '#17181c'; c.strokeRect(-78, -78, 156, 156); c.rotate(-Math.PI / 4); if (!right) c.scale(-1, 1); c.lineWidth = 18; c.beginPath(); c.moveTo(-34, 62); c.lineTo(-34, -14); c.arc(0, -14, 34, Math.PI, 0); c.lineTo(34, 26); c.stroke(); c.fillStyle = '#17181c'; c.beginPath(); c.moveTo(6, 18); c.lineTo(62, 18); c.lineTo(34, 58); c.fill(); }));
     for (let s = 0; s < main.length; s += 4) { const q = main.at(s); if (Math.abs(q.curv) < 1 / 28) continue; const right = q.curv > 0; if (s > busy) { const e0 = main.at(s - 78), sd = right ? 1 : -1; for (const k of [sd, -sd]) { const e = main.at(s - 78, k * (e0.hw + 1.8)); if (insideOther(main, e.x, e.z, 1) || onBridge(s - 78) || inTunnel(s - 78)) continue; board(3.4, 3.4, e.x, e.y + 3.6, e.z, Math.atan2(-e0.tx, -e0.tz), tex[right ? 0 : 1]); pole(e.x, e.y - 1, e.z, 3.4, .18); } } busy = s + 60; } }
   // mắt phản quang dọc mép đường: lướt qua nhanh nên tạo cảm giác tốc độ
   const eyes: any[][] = [[], []]; for (let s = 0; s < main.length; s += 9) for (const sd of [-1, 1]) { const q = main.at(s), e = main.at(s, sd * (q.hw - .22)); if (insideOther(main, e.x, e.z, 0)) continue; eyes[sd < 0 ? 0 : 1].push({ x: e.x, y: e.y + .05, z: e.z, r: Math.atan2(-q.tx, -q.tz), s: 1 }); }
@@ -336,7 +358,7 @@ export function buildWorld(S: T.Group, A: Assets, mood: Mood) {
   const tar = slick(rt, wet, md); road(root, main, tar, 0);
   const dirt = canvasTex(256, 1024, c => { c.fillStyle = '#8d6b45'; c.fillRect(0, 0, 256, 1024); for (let i = 0; i < 16000; i++) { const v = Math.random(); c.fillStyle = v < .5 ? 'rgba(90,62,36,.35)' : 'rgba(190,155,110,.3)'; c.fillRect(Math.random() * 256, Math.random() * 1024, 1 + Math.random() * 4, 2 + Math.random() * 14); } c.fillStyle = 'rgba(60,40,22,.35)'; for (const x of [66, 158]) c.fillRect(x, 0, 32, 1024); });
   const dm = new T.MeshLambertMaterial({ map: dirt }), sandM = new T.MeshLambertMaterial({ map: dirt, color: '#ffe2ae', emissive: '#6b5230', emissiveIntensity: .5 }); cuts.forEach((c, i) => road(root, c, forks[i].wide ? tar : map.id === 'dn' && i === 1 ? sandM : dm, -.05));
-  const rm = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }); paths.forEach(p => rails(root, p, rm)); rampMesh(root);
+  const rm = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }); paths.forEach(p => rails(root, p, rm)); rampMesh(root); trims(root); const padT = padMesh(root);
   // cầu Rồng
   if (map.id === 'dn') {
     A.bridge.traverse(o => { if (o instanceof T.Mesh) { const m = o.material as T.MeshStandardMaterial; m.side = T.DoubleSide; o.castShadow = o.receiveShadow = true; if (m.name.startsWith('gold')) { m.envMapIntensity = 1.6; m.emissive?.set('#ff9a1a'); m.emissiveIntensity = md.lamp > .5 ? .16 : 0; } if (m.name === 'lamp') m.emissiveIntensity = 5; } });
@@ -357,5 +379,5 @@ export function buildWorld(S: T.Group, A: Assets, mood: Mood) {
   for (const o of [...root.children]) if (o instanceof T.Mesh && !(o instanceof T.InstancedMesh) && !lod.some(l => l.m === o)) { o.geometry.computeBoundingSphere(); const b = o.geometry.boundingSphere!; if (b.radius < 300 && o.position.lengthSq() < 1) lod.push({ m: o, x: b.center.x, z: b.center.z, r: 1150 + b.radius }); }
   // cảnh tĩnh: tính ma trận một lần rồi thôi
   S.add(cm); root.traverse(o => { o.matrixAutoUpdate = false; o.updateMatrix(); }); root.updateMatrixWorld(true); root.updateMatrixWorld = () => {};
-  return { dome, sea: wm.u, cans };
+  return { dome, sea: wm.u, cans, padT };
 }

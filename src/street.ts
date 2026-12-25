@@ -1,6 +1,6 @@
 // Đồ vật húc văng được và xe cộ trên đường. Toán thuần, không phụ thuộc Three.js.
 import { ZI } from './maps.ts';
-import { main, cuts, paths, START, ramps, rampHeight, zoneAt, tunnels, clamp, smooth, type Path } from './track.ts';
+import { main, cuts, paths, START, ramps, pads, rampHeight, zoneAt, tunnels, clamp, smooth, type Path } from './track.ts';
 import type { Car } from './car.ts';
 
 export type Kind = 'cone' | 'barrel' | 'crate' | 'barrier' | 'umb' | 'stall' | 'moto';
@@ -17,7 +17,7 @@ export class Street {
   private seed = 7; private hint = -1; private rnd = (a = 0, b = 1) => { this.seed = this.seed * 16807 % 2147483647; return a + (b - a) * this.seed / 2147483647; };
   constructor(n = 5) {
     const R = this.rnd, put = (path: Path, k: Kind, s: number, d: number, dh = 0, up = 0) => {
-      const q = path.at(s, d); if (Math.abs(d) > q.hw - .5 || ramps.some(r => r.path === path && s > r.s0 - 26 && s < r.s0 + r.len + 14 && Math.abs(d - r.d) < r.w / 2 + 1.6)) return;
+      const q = path.at(s, d); if (Math.abs(d) > q.hw - .5 || ramps.some(r => r.path === path && s > r.s0 - 26 && s < r.s0 + r.len + 14 && Math.abs(d - r.d) < r.w / 2 + 1.6) || pads.some(r => r.path === path && s > r.s0 - 30 && s < r.s0 + r.len + 25 && Math.abs(d - r.d) < r.w / 2 + 1.4)) return;
       if (path === main && cuts.some(c => { const p = c.project(q.x, q.z); return p.s > 1 && p.s < c.length - 1 && Math.abs(p.d) < c.halfWidth(p.i); })) return;      // chừa cửa rẽ
       const h = Math.atan2(q.tx, -q.tz) + dh; this.things.push({ ...body, k, x: q.x, y: q.y + up, z: q.z, h, floor: q.y, home: [q.x, q.y + up, q.z, h], r: RAD[k] });
     };
@@ -68,7 +68,7 @@ export class Street {
     for (const v of this.vehs) {
       if (v.fly) { this.fly(v, dt, v.fly > .6 ? .75 : 0); if (v.fly > 3.2) this.spawn(v, p.s, this.rnd(360, 520)); continue; }
       const rel = ((v.s - p.s + L * 1.5) % L) - L / 2; if (rel < -70 || rel > 700) { this.spawn(v, p.s, this.rnd(330, 640)); continue; }
-      v.s = (v.s + v.v * dt) % L; let to = v.lane; const r = ramps.find(r => r.path === main && v.s > r.s0 - 60 && v.s < r.s0 + r.len + 4 && Math.abs(to - r.d) < r.w / 2 + v.W + .3); if (r) { const g = r.w / 2 + v.W + .5, a = r.d - g, b = r.d + g, m = main.at(v.s).hw - v.W - .3; to = a < -m ? b : b > m ? a : Math.abs(a - v.lane) < Math.abs(b - v.lane) ? a : b; }
+      v.s = (v.s + v.v * dt) % L; let to = v.lane; const r = ramps.find(r => r.path === main && v.s > r.s0 - 60 && v.s < r.s0 + r.len + v.L + 2 && Math.abs(to - r.d) < r.w / 2 + v.W + .3); if (r) { const g = r.w / 2 + v.W + .5, a = r.d - g, b = r.d + g, m = main.at(v.s).hw - v.W - .3; to = a < -m ? b : b > m ? a : Math.abs(a - v.lane) < Math.abs(b - v.lane) ? a : b; }
       v.d += clamp(to - v.d, -4 * dt, 4 * dt); this.place(v);
       for (const c of all) {
         const dx = v.x - c.x, dz = v.z - c.z; if (dx * dx + dz * dz > 120 || c.inv > 0 || c.wreck > 0) continue; const fx = Math.sin(c.heading), fz = -Math.cos(c.heading), al = dx * fx + dz * fz, la = -dx * fz + dz * fx, gap = Math.abs(la) - 1 - v.W, hi = v.k === 'sedan' ? 1.35 : v.k === 'van' ? 2.2 : 3; if (c.y - v.y > hi) continue;

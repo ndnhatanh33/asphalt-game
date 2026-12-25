@@ -82,7 +82,14 @@ export class Audio {
     if (e === 'pick') [659, 988].forEach((f, i) => this.tone('square', f, f, .12, .07, t + i * .07, S));
     if (e === 'gun') { this.burst(.07, 'bandpass', 1500 + Math.random() * 500, .75, .8, .4, t, S); this.tone('square', 210, 70, .06, .16, t, S); }
     if (e === 'launch' || e === 'rocket') { const n = e === 'rocket' ? 3 : 1; for (let i = 0; i < n; i++) this.burst(.9, 'bandpass', 500, .7 / Math.sqrt(n), .7, 5, t + i * .07, S, .03); this.tone('sawtooth', 130, 52, .5, .22, t, S); }
-    if (e === 'mine') { this.tone('square', 330, 220, .09, .12, t, S); this.tone('square', 220, 165, .1, .12, t + .1, S); }
+    if (e === 'throw') { this.tone('sine', 300, 900, .3, .22, t, S); this.burst(.25, 'bandpass', 900, .3, 1.2, 2, t, S, .02); }
+    if (e === 'splash' || e === 'trap') { this.burst(.5, 'lowpass', 1700, .9, .7, .25, t, S); for (let i = 0; i < 4; i++) this.tone('sine', 420 + i * 130, 760 + i * 170, .1, .13, t + .06 + i * .06, S); }
+    if (e === 'slip') { this.tone('sine', 1150, 260, .75, .2, t, S); this.tone('triangle', 900, 210, .75, .1, t, S); }
+    if (e === 'ufo') for (let i = 0; i < 6; i++) this.tone('sine', i % 2 ? 940 : 620, i % 2 ? 620 : 940, .16, .15, t + i * .15, S);
+    if (e === 'magnet') { this.tone('sawtooth', 90, 340, .9, .12, t, S, .1); this.tone('square', 180, 700, .9, .05, t, S, .1); }
+    if (e === 'pad') { this.burst(.45, 'bandpass', 500, .7, .9, 7, t, S); this.tone('sawtooth', 240, 980, .3, .08, t, S); }
+    if (e === 'roll1') this.tone('square', 1400, 1400, .025, .045, t, S); if (e === 'got') [784, 1175].forEach((f, i) => this.tone('square', f, f, .1, .08, t + i * .06, S));
+    if (e === 'banana') { this.tone('square', 330, 220, .09, .12, t, S); this.tone('square', 220, 165, .1, .12, t + .1, S); }
     if (e === 'shield' || e === 'block') { this.tone('sine', 330, 990, .4, .22, t, S, .05); this.tone('triangle', 660, 1320, .45, .1, t + .05, S, .05); if (e === 'block') hit(.4, 1.8); }
     if (e === 'warn') for (let i = 0; i < 4; i++) this.tone('square', i % 2 ? 1180 : 880, i % 2 ? 1180 : 880, .11, .13, t + i * .13, S);
     if (e === 'boom' || e === 'blast') { hit(1, .45 + Math.random() * .15); this.tone('sine', 88, 22, .8, 1, t, S); this.burst(.9, 'lowpass', 2600, 1, .6, .12, t, S); }

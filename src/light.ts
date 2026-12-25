@@ -16,8 +16,8 @@ const vary = (s: any, extra = '', body = '') => { s.vertexShader = 'varying vec3
 export function slick(map: T.Texture, wet: T.Texture, md: Mood) {
   const m = new T.MeshLambertMaterial({ map, color: md.road });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uWet: { value: wet }, uSp: { value: md.spec }, uLamp: { value: md.lamp } }, skyU(md)); vary(s, 'attribute float occ;attribute float lit;varying float vO;varying vec2 vL;', 'vO=occ;vL=vec2(position.x*0.+lit,uv.y*40.);');
-    s.fragmentShader = 'varying vec3 vWp;varying float vO;varying vec2 vL;uniform sampler2D uWet;uniform float uSp,uLamp;' + SKY + s.fragmentShader.replace('#include <opaque_fragment>', `{vec3 V=normalize(vWp-cameraPosition);vec4 w=texture2D(uWet,vMapUv);vec3 N=normalize(vec3((w.r-.5)*.05,1.,(w.b-.5)*.05));vec3 R=reflect(V,N);R.y=abs(R.y);float f=pow(1.-clamp(-V.y,0.,1.),4.);float g=1.-w.g;
+    Object.assign(s.uniforms, { uWet: { value: wet }, uSp: { value: md.spec }, uLamp: { value: md.lamp } }, skyU(md)); vary(s, 'attribute float occ;attribute float lit;attribute vec2 rub;varying float vO;varying vec2 vL;varying vec2 vR;', 'vO=occ;vR=rub;vL=vec2(position.x*0.+lit,uv.y*40.);');
+    s.fragmentShader = 'varying vec3 vWp;varying float vO;varying vec2 vL;varying vec2 vR;uniform sampler2D uWet;uniform float uSp,uLamp;' + SKY + s.fragmentShader.replace('#include <opaque_fragment>', `{float rx=abs(vMapUv.x-vR.x);outgoingLight*=1.-vR.y*.4*(exp(-pow((rx-.045)*30.,2.))+.45*exp(-rx*rx*90.));vec3 V=normalize(vWp-cameraPosition);vec4 w=texture2D(uWet,vMapUv);vec3 N=normalize(vec3((w.r-.5)*.05,1.,(w.b-.5)*.05));vec3 R=reflect(V,N);R.y=abs(R.y);float f=pow(1.-clamp(-V.y,0.,1.),4.);float g=1.-w.g;
 vec3 c;
 #ifdef LITE
 c=uH*f*(.12+.4*g);

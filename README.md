@@ -27,3 +27,10 @@ Game vẽ theo mọi nhịp màn hình, không giới hạn. Trước khi đua, 
 - [x] Bước 4: menu, garage, nâng cấp, âm thanh
 - [x] Cua tay áo, ngã ba chữ Y, chế độ vũ khí, nhạc theo từng thành phố
 - [ ] Bước 5: chơi 2 người online
+
+## Đường đua và vũ khí
+
+- `waves` trong `src/maps.ts` tạo đoạn gập ghềnh; đừng đặt ngay trước ngã ba vì xe có thể đang bay khi cần rẽ.
+- `edge()` trong `src/car.ts` coi mép dốc là vật cứng theo cả bề ngang xe.
+- `PACE` trong `src/main.ts` là tốc độ chung của cuộc đua (0,8).
+- `src/arms.ts` là luật vũ khí, `src/armsview.ts` là phần hình.

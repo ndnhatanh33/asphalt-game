@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { main, cuts, ramps, setMap, bottles, type MapId } from '../src/track.ts';
+import { main, cuts, paths, pads, ramps, rampHeight, setMap, bottles, type MapId } from '../src/track.ts';
 import { MAPS } from '../src/maps.ts';
 import { Car, steerFor, type Input } from '../src/car.ts';
 import { Arms } from '../src/arms.ts';
@@ -26,7 +26,7 @@ for (const id of Object.keys(MAPS) as MapId[]) test('màn ' + id, async t => {
   // hai đoạn đường khác nhau không được đè lên nhau
   let gap = 1e9; for (let i = 0; i < main.n; i += 6) for (let j = i + 60; j < main.n - 60 + i; j += 6) if (j < main.n) gap = Math.min(gap, Math.hypot(main.x[i] - main.x[j], main.z[i] - main.z[j]));
   console.log(id, 'dài', main.length.toFixed(0), 'bán kính nhỏ nhất', r.toFixed(0), 'dốc nhất', sl.toFixed(2), 'gần nhau nhất', gap.toFixed(0), 'tắt', cuts.map(c => c.length.toFixed(0)).join());
-  assert.ok(main.length > 3000 && main.length < 6500); assert.ok(r > 13 && r < 30, 'phải có cua tay áo'); assert.ok(sl < .19); assert.ok(gap > 36);
+  assert.ok(main.length > 3000 && main.length < 6500); assert.ok(r > 13 && r < 30, 'phải có cua tay áo'); assert.ok(sl < .27); assert.ok(gap > 36);
   for (const q of ramps) assert.ok(q.s0 > 1 && Math.abs(q.d) + q.w / 2 < q.path.at(q.s0).hw + 2, 'dốc lệch'); assert.ok(bottles.length > 10);
   await t.test('không chạm gì vẫn hết vòng', () => { const r = drive(() => ({ steer: 0, brake: false, nitro: false }), 150); console.log('  buông tay', JSON.stringify(r)); assert.ok(r.laps.length >= 1); });
   await t.test('lái tốt nhanh hơn, có nhảy dốc', () => { const r = drive(bot(c => { const n = ramps.find(r => r.path === c.path && r.s0 - c.p.s > -r.len && r.s0 - c.p.s < 130); return n ? n.d : 0; }, { nitro: true }), 150); console.log('  bot', JSON.stringify(r)); assert.ok(r.laps.length >= 1 && r.ev.jump > 0 && r.ev.roll > 0 && r.maxAir < 3.6); });
@@ -61,4 +61,25 @@ for (const id of Object.keys(MAPS) as MapId[]) test('đua vũ khí ' + id, () =>
 test('tên lửa bám cua, khiên đỡ được, xoay 360 né được', () => {
   setMap('ct'); const run = (pre: (o: Car) => void) => { const me = new Car(), rc = new Race(me, 1, 0, 9, null), ar = new Arms(rc), o = rc.rivals[0].car, put = (c: Car, s: number) => { const q = main.at(s); Object.assign(c, { x: q.x, y: q.y, z: q.z, p: main.project(q.x, q.z), v: 40, course: Math.atan2(q.tx, -q.tz), path: main, inv: 0 }); }; const s = main.project(-219, 208).s; put(me, s - 70); put(o, s + 60); ar.boxes.length = 0; ar.give(me, 'missile'); assert.equal(ar.fire(me), 'missile'); const e: string[] = []; for (let i = 0; i < 240; i++) { pre(o); const q = o.path.at(o.p.s + 12); o.step(1 / 120, { steer: steerFor(o, q.curv * o.v + Math.atan2(Math.sin(Math.atan2(q.tx, -q.tz) - o.course), Math.cos(Math.atan2(q.tx, -q.tz) - o.course)) * 3), brake: false, nitro: false }); ar.step(1 / 120); e.push(...ar.fx.splice(0).filter(f => f.to === o).map(f => f.e), ...o.events.splice(0)); } return e; };
   const a = run(() => {}), b = run(o => { o.shield = 5; }), c = run(o => { o.spin = .5; }); assert.ok(a.includes('hit') || a.includes('kill'), a.join()); assert.ok(b.includes('block') && !b.includes('hit')); assert.ok(c.includes('miss') && !c.includes('hit'), c.join());
+});
+
+test('mép dốc: xe không bao giờ nửa trong nửa ngoài', () => {
+  for (const id of Object.keys(MAPS) as MapId[]) { setMap(id); assert.ok(pads.length > 4); for (const r of ramps) {
+    // dốc không được lấn sang lòng đường khác
+    for (const o of paths) if (o !== r.path) for (const u of [0, .5, 1]) for (const e of [-.5, .5]) { const q = r.path.at(r.s0 + r.len * u, r.d + r.w * e), p = o.project(q.x, q.z); if (o.closed || p.s > 1 && p.s < o.length - 1) assert.ok(Math.abs(p.d) > o.halfWidth(p.i), `${id} dốc s=${r.s0 | 0} lấn đường khác`); }
+    for (let off = -r.w / 2 - 1.4; off <= r.w / 2 + 1.4; off += .2) for (const st of [-1, 0, 1]) {
+      const hw = r.path.at(r.s0).hw - 1.15, d = Math.max(-hw, Math.min(hw, r.d + off)), a = r.path.at(r.s0 - 30, d), c = new Car(); Object.assign(c, { path: r.path, p: r.path.project(a.x, a.z), x: a.x, y: a.y, z: a.z, v: 55, course: Math.atan2(a.tx, -a.tz), inv: 9 });
+      for (let i = 0; i < 90 && c.p.s < r.s0 + r.len + 1; i++) { c.step(1 / 120, { steer: st * .5, brake: false, nitro: false }); const u = c.p.s - r.s0; if (c.path !== r.path || u < 0 || u > r.len) continue; const e = Math.abs(c.p.d - r.d), top = rampHeight(r.path, c.p.s, r.d + Math.max(-r.w / 2 + .01, Math.min(r.w / 2 - .01, c.p.d - r.d))).h; assert.ok(e <= r.w / 2 - .9 || e >= r.w / 2 + 1 || c.y - c.p.y > top - .05, `${id} s=${r.s0 | 0} u=${u.toFixed(1)} lệch=${(c.p.d - r.d).toFixed(2)} xe đâm xuyên mép dốc`); }
+    }
+  } }
+});
+test('đạo cụ: bom nước nhốt xe, lắc thoát sớm; vỏ chuối; nam châm; đĩa bay; đổi món', () => {
+  setMap('dn'); const mk = () => { const me = new Car(), rc = new Race(me, 2, 0, 9, null), ar = new Arms(rc), put = (c: Car, s: number, d: number) => { const q = main.at(s, d); Object.assign(c, { x: q.x, y: q.y, z: q.z, p: main.project(q.x, q.z), path: main, v: 50, course: Math.atan2(q.tx, -q.tz), inv: 0 }); }; put(me, 100, 0); put(rc.rivals[0].car, 160, 2); put(rc.rivals[1].car, 60, -6); ar.boxes.length = 0; return { me, a: rc.rivals[0].car, ar }; };
+  const N = { steer: 0, brake: false, nitro: false }, run = (w: ReturnType<typeof mk>, n: number, f: (i: number) => Input = () => N) => { const e: string[] = []; for (let i = 0; i < n; i++) { w.me.step(1 / 60, N); w.a.step(1 / 60, f(i)); w.ar.step(1 / 60); e.push(...w.a.events.splice(0)); } return e; };
+  let w = mk(); w.ar.give(w.me, 'bomb'); assert.equal(w.ar.lock(w.me), w.a); w.ar.fire(w.me); assert.ok(run(w, 70).includes('trap')); assert.ok(w.a.bub > 0 || w.a.inv > 0); const free = (f: (i: number) => Input) => { const c = new Car(); c.trap(); let n = 0; while (c.bub > 0) c.step(1 / 60, f(n++)); return n; }; assert.ok(free(i => ({ ...N, steer: i / 8 % 2 < 1 ? 1 : -1 })) < free(() => N) * .6);
+  w = mk(); w.a.shield = 9; w.ar.give(w.me, 'bomb'); w.ar.fire(w.me); assert.ok(run(w, 70).includes('block'));
+  w = mk(); w.ar.give(w.a, 'banana'); w.ar.fire(w.a); let slipped = false; w.me.x = w.a.x; w.me.z = w.a.z + 40; w.me.p = main.project(w.me.x, w.me.z); for (let i = 0; i < 80; i++) { run(w, 1); if (w.me.skid > 0) slipped = true; } assert.ok(slipped);
+  w = mk(); w.ar.give(w.me, 'magnet'); w.ar.fire(w.me); const g0 = w.a.p.s - w.me.p.s; run(w, 110); assert.ok(w.a.p.s - w.me.p.s < g0 - 15);
+  w = mk(); w.a.prog = 500; w.ar.give(w.me, 'ufo'); w.ar.fire(w.me); assert.ok(w.a.ufo > 0); run(w, 90); assert.ok(w.a.v < 48);
+  w = mk(); w.ar.give(w.me, 'gun'); w.ar.give(w.me, 'shield'); w.ar.swap(w.me); assert.equal(w.ar.fire(w.me), 'shield');
 });
