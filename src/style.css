@@ -61,3 +61,5 @@ ul{list-style:none;margin:0;padding:0;max-width:74ch;display:grid;gap:5px;font-s
 
 /* màn hình rất thấp (trình duyệt xoay ngang): nút vũ khí sang bên trái nút DRIFT để khỏi đè đồng hồ */
 @media(max-height:330px) and (orientation:landscape){#F{right:calc(max(14px,env(safe-area-inset-right)) + 248px);bottom:max(14px,env(safe-area-inset-bottom));width:92px}#feed{top:82px}#feed p:nth-child(n+3){display:none}#maps{min-height:72px;max-height:80px}#maps span{display:none}.seg button{min-height:40px;padding:0 10px;font-size:14px}.opts{gap:6px 10px;padding-right:150px}#go{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:10px;padding:0 40px}#map{width:92px;height:92px;left:calc(max(16px,env(safe-area-inset-left)) + 100px);top:6px}#LR{width:200px;height:92px}}
+#N.on{filter:brightness(1.25)}.pc{display:none}
+@media(hover:hover) and (pointer:fine){.pc{display:list-item}#B::after,#N::after,#F::after{position:absolute;right:4px;bottom:-4px;padding:3px 8px;border-radius:7px;background:#fff;color:#1b1012;font:700 13px/1.2 Saira,sans-serif}#B::after{content:'Space'}#N::after{content:'N'}#F::after{content:'M'}}
