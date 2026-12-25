@@ -1,6 +1,7 @@
 // Gộp cảnh tĩnh: hàng trăm mảnh nhỏ nhiều vật liệu -> vài chục khối dùng chung MỘT vật liệu.
 // Trên điện thoại, chi phí mỗi lệnh vẽ lớn hơn nhiều so với số tam giác, nên đây là chỗ quyết định FPS.
 import * as T from 'three';
+import { picture } from './tex.ts';
 
 export interface Lod { m: T.Object3D; x: number; z: number; r: number }
 const S = 768, GAIN = 8, EM = 40;
@@ -27,7 +28,7 @@ outgoingLight=mix(outgoingLight,diffuseColor.rgb,vA.w)+tE*vA.z;
   };
   m.customProgramCacheKey = () => 'bake' + win + alpha; return m;
 }
-const flip = (t: T.Texture | null) => { const c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d', { willReadFrequently: true })!; if (t) { if (t.flipY) { x.translate(0, S); x.scale(1, -1); } x.drawImage(t.image as CanvasImageSource, 0, 0, S, S); } else { x.fillStyle = '#fff'; x.fillRect(0, 0, S, S); } return x.getImageData(0, 0, S, S).data; };
+const flip = (t: T.Texture | null) => { const c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d', { willReadFrequently: true })!; if (t) { if (t.flipY) { x.translate(0, S); x.scale(1, -1); } x.drawImage(picture(t), 0, 0, S, S); } else { x.fillStyle = '#fff'; x.fillRect(0, 0, S, S); } return x.getImageData(0, 0, S, S).data; };
 
 interface Out { p: number[]; n: number[]; u: number[]; c: number[]; a: number[]; ix: number[]; far: number; cast: boolean }
 const plain = T.Material.prototype.onBeforeCompile;
@@ -58,7 +59,8 @@ export function bake(root: T.Object3D, lod: Lod[], made: T.Texture[], cast: bool
     o.removeFromParent();
   }
   { const gone = new Set<T.Object3D>(list); for (let i = lod.length; i--;) if (gone.has(lod[i].m)) lod.splice(i, 1); for (const g of done) g.dispose(); }
-  const data = new Uint8Array(S * S * 4 * layers.length); layers.forEach((t, i) => data.set(flip(t), i * S * S * 4)); const tex = new T.DataArrayTexture(data, S, S, layers.length); tex.colorSpace = T.SRGBColorSpace; tex.wrapS = tex.wrapT = T.RepeatWrapping; tex.minFilter = T.LinearMipmapLinearFilter; tex.magFilter = T.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true; tex.onUpdate = () => { (tex.image as any).data = null; }; made.push(tex);
+  const pack = () => { const data = new Uint8Array(S * S * 4 * layers.length); layers.forEach((t, i) => data.set(flip(t), i * S * S * 4)); return data; }, tex = new T.DataArrayTexture(pack(), S, S, layers.length); tex.userData.refill = () => { if (!tex.image.data) (tex.image as any).data = pack(); tex.needsUpdate = true; };   // nạp lại sau khi mất card đồ họa
+  tex.colorSpace = T.SRGBColorSpace; tex.wrapS = tex.wrapT = T.RepeatWrapping; tex.minFilter = T.LinearMipmapLinearFilter; tex.magFilter = T.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true; tex.onUpdate = () => { (tex.image as any).data = null; }; made.push(tex);
   const arr = { value: tex }, solid = shared(arr, win, false), leaf = shared(arr, false, true), i8 = (a: number[]) => { const r = new Int8Array(a.length / 3 * 4); for (let i = 0, j = 0; i < a.length; i += 3, j += 4) for (let e = 0; e < 3; e++) r[j + e] = Math.round(a[i + e] * 127); return r; }, u16 = (a: number[]) => { const r = new Uint16Array(a.length / 3 * 4); for (let i = 0, j = 0; i < a.length; i += 3, j += 4) for (let e = 0; e < 3; e++) r[j + e] = Math.min(65535, a[i + e] / GAIN * 65535); for (let j = 3; j < r.length; j += 4) r[j] = 65535 / GAIN; return r; };
   for (const [k, b] of cells) {
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new T.BufferAttribute(i8(b.n), 4, true)); g.setAttribute('tuv', new T.Float32BufferAttribute(b.u, 2)); g.setAttribute('color', new T.BufferAttribute(u16(b.c), 4, true)); g.setAttribute('aux', new T.BufferAttribute(new Uint8Array(b.a), 4)); g.setIndex(b.ix); g.computeBoundingSphere();

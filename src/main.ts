@@ -8,9 +8,10 @@ import { Street, dim } from './street.ts';
 import { OUT, setLite, carMat } from './light.ts';
 import { Arms, ITEM, ITEMS, type Item } from './arms.ts';
 import { armsView } from './armsview.ts';
-import { Car, PERFECT, type Ev } from './car.ts';
-import { load, loadMap, buildWorld, streetView, rivalView, merged, release, makeEnv, cull } from './world.ts';
+import { Car, PERFECT, steerFor, type Ev } from './car.ts';
+import { load, loadMap, buildWorld, streetView, rivalView, merged, release, drop, refill, makeEnv, cull } from './world.ts';
 
+import { drawn } from './tex.ts';
 import { Post } from './post.ts';
 import { Trail, Skids, glossy } from './fx.ts';
 import { Audio, loadSamples } from './audio.ts';
@@ -32,7 +33,7 @@ async function boot() {
   const post = new Post(R);
 
   /* ---------- Xe ---------- */
-  const glow = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d', { willReadFrequently: true })!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.3, '#ffffff70'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
+  const glow = drawn(64, 64, x => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.3, '#ffffff70'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); });
   const sprite = (c: string, w: number, h: number, o: number) => { const m = new T.Sprite(new T.SpriteMaterial({ map: glow, color: c, blending: T.AdditiveBlending, transparent: true, opacity: o, depthWrite: false, fog: false })); m.scale.set(w, h, 1); return m; };
   const me = new T.Group(), body = new T.Group(), model = A.car, wheels: T.Object3D[] = []; body.position.y = .55; model.position.y = -.55; model.updateMatrixWorld(true); body.add(model); me.add(body); me.rotation.order = 'YXZ'; S.add(me);
   let paint!: T.MeshPhysicalMaterial, gloss!: ReturnType<typeof glossy>;
@@ -97,15 +98,15 @@ async function boot() {
   /* ---------- Dựng màn đua ---------- */
   let envRT: T.WebGLRenderTarget | null = null, W: ReturnType<typeof buildWorld>, street: Street, race: Race, drawStreet: ReturnType<typeof streetView>, drawRivals: ReturnType<typeof rivalView>, md: Mood, holder: T.Group | null = null, built = '', arms: Arms | null = null; const guns = armsView(S);
   const RC = ['#f2a900', '#0c5fd0', '#e9edf0', '#1f9d55', '#7a2bd0'], wait = () => new Promise<void>(r => requestAnimationFrame(() => setTimeout(r)));
-  /** again: dựng lại đúng màn đang chạy sau khi mất kết nối card đồ họa, giữ nguyên cuộc đua. */
-  async function build(again = false) {
-    const key = again ? built : save.map + save.mood; if (built === key && !again) return; $('mt').textContent = again ? map.name : MAPS[save.map].name; $('txt').textContent = 'Đang dựng đường đua'; $('msg').hidden = false; progress(holder ? .05 : .6); await wait();
-    if (!again) md = mood(save.mood, save.map === 'dn'); await loadMap(A, again ? map : MAPS[save.map], md, f => progress(.6 + f * .3)); progress(.92); await wait();
+  const envMap = () => { const env = makeEnv(R, A, md); S.environment = env.texture; envRT?.dispose(); envRT = env; }; let building = false;
+  async function build() {
+    const key = save.map + save.mood; if (built === key) return; building = true; $('mt').textContent = MAPS[save.map].name; $('txt').textContent = 'Đang dựng đường đua'; $('msg').hidden = false; progress(holder ? .05 : .6); await wait();
+    md = mood(save.mood, save.map === 'dn'); await loadMap(A, MAPS[save.map], md, f => progress(.6 + f * .3)); progress(.92); await wait();
     if (holder) { S.remove(holder); release(A, holder); }
-    if (!again) setMap(save.map); built = key; holder = new T.Group(); S.add(holder);
-    const env = makeEnv(R, A, md); S.environment = env.texture; envRT?.dispose(); envRT = env; S.environmentIntensity = md.envI; S.fog = new T.Fog(md.fog, md.near, md.far); S.background = new T.Color(md.fog); R.toneMappingExposure = md.exp;
+    setMap(save.map); built = key; holder = new T.Group(); S.add(holder);
+    envMap(); S.environmentIntensity = md.envI; S.fog = new T.Fog(md.fog, md.near, md.far); S.background = new T.Color(md.fog); R.toneMappingExposure = md.exp;
     sun.color.set(md.sunCol); sun.intensity = md.sunI; fill.color.set(md.skyCol); fill.groundColor.set(md.gndCol); beam.visible = md.lamp > .5; flare.material.opacity = md.flare; flare.visible = md.flare > 0;
-    W = buildWorld(holder, A, md); if (!again) street = new Street(); drawStreet = streetView(holder, A, street); drawRivals = rivalView(holder, A, RC); minimap(); applyQ(); progress(1);
+    W = buildWorld(holder, A, md); street = new Street(); drawStreet = streetView(holder, A, street); drawRivals = rivalView(holder, A, RC); minimap(); applyQ(); progress(1); building = false;
   }
   function grid() { tune(); street.reset(); race = new Race(car, save.mode === 1 ? 0 : 5, save.level, save.mode === 1 ? 99 : save.laps, street); arms = save.mode === 2 ? new Arms(race) : null; shoot = false; gunKey = '-'; final = false; car.best = 0; started = false; snap = true; ended = 0; combo = down = 0; trails.forEach(t => t.clear()); skids.clear(); }
 
@@ -137,7 +138,7 @@ async function boot() {
   const home = () => { run = false; ac_?.resume().catch(() => {}); au?.track('m_menu'); clear(); tab = 'race'; show('menu'); menu(); };
   const go = async () => {
     sound(); if (matchMedia('(pointer:coarse)').matches && document.fullscreenEnabled && !document.fullscreenElement) $('stage').requestFullscreen().then(() => (screen.orientation as any)?.lock?.('landscape')).catch(() => {});
-    if (busy) return; busy = true; try { if (!started) { await build(); grid(); guns.draw(arms, 0, 0, car.x, car.z); if (hard !== tier) applyQ(); await warm(); await calibrate(); if (lost) return; draw(0); started = true; count = 3.2; $('best').textContent = ''; } } finally { busy = false; } if (lost) return;
+    if (busy) return; busy = true; try { if (!started) { await build(); grid(); guns.draw(arms, 0, 0, car.x, car.z); if (hard !== tier) applyQ(); await warm(); await calibrate(); while (lost) await wait(); draw(0); started = true; count = 3.2; $('best').textContent = ''; } } finally { busy = false; }
     show(''); vol(); $('F').hidden = !arms; if (!arms) { $('lock').style.opacity = '0'; lockOn = false; put('warn', ''); $('feed').replaceChildren(); } if (final) au?.track(save.mode === 2 ? 'm_arms' : 'm_' + song() + '2'); else tune2(); resize(); run = true; last = performance.now(); frames = acc = 0;
   };
   $('pause').onclick = stop; $('go').onclick = () => { started = false; go(); }; $('cont').onclick = go; $('again').onclick = $('re').onclick = () => { started = false; go(); }; $('home').onclick = $('oh').onclick = home;
@@ -165,7 +166,7 @@ async function boot() {
   const px = new Uint8Array(4), sync = () => { const g = R.getContext(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); }, cost = (n = 6) => { const a: number[] = []; draw(0); sync(); draw(0); sync(); const t0 = performance.now(); for (let i = 0; i < n && performance.now() - t0 < 400; i++) { const t = performance.now(); draw(0); sync(); a.push(performance.now() - t); } return a.sort((x, y) => x - y)[a.length >> 1]; };
   let costMs = 0, calKey = '';
   /** Biên dịch shader ngoài lúc vẽ, để tiến trình đồ họa không bị treo. */
-  const warm = async () => { if (lost) return; sun.shadow.needsUpdate = true; R.setRenderTarget(TIER[hard].fx ? post.target : null); const p = R.compileAsync(S, cam); R.setRenderTarget(null); await Promise.race([p, new Promise(r => setTimeout(r, 12000))]); };
+  const warm = async () => { if (R.getContext().isContextLost()) return; sun.shadow.needsUpdate = true; R.setRenderTarget(TIER[hard].fx ? post.target : null); R.compile(S, cam); R.setRenderTarget(null); const g = R.getContext(), t0 = performance.now(); while (!g.isContextLost() && performance.now() - t0 < 12000 && R.info.programs!.some((p: any) => !p.isReady())) await new Promise(r => setTimeout(r, 8)); };
   /** Đo trước khi đua, chọn ngay bậc đủ nhanh cho 60 FPS thay vì đợi giật rồi mới hạ. */
   async function calibrate() {
     const key = built + VW; if (mode || lock || calKey === key) return; calKey = key; $('txt').textContent = 'Đang chỉnh đồ họa theo máy'; $('msg').hidden = false; await wait(); tier = AUTO; applyQ(); await warm(); if (lost) { calKey = ''; return; } costMs = cost(); let best = tier, ms = costMs;
@@ -210,12 +211,14 @@ async function boot() {
   }
   let garage = false, combo = 0, comboT = 0, ts = 1, slow = 0, kick = 0, dist_ = 0, blurV = 0, side = 0, last = 0, snap = true, cy = 0, fov = 66, shake = 0, squash = 0, roll = 0, tm = 0, camY = 0; const sunV = new T.Vector3(); let stats = { calls: 0, triangles: 0 }; const cp = new T.Vector3(), look = new T.Vector3();
   const boom = (c: Car, k: number) => { for (let i = 0; i < k; i++) { emit(c.x, c.y + .6, c.z, [c.p.tx * c.v * .6 + (Math.random() - .5) * 13, Math.random() * 7, c.p.tz * c.v * .6 + (Math.random() - .5) * 13], ['#ffb040', '#ffd98a', '#8a8f98'][i % 3], .22, .7, 15, 0, 1); if (i % 4 === 0 && k > 5) emit(c.x, c.y + .7, c.z, [c.p.tx * c.v * .5 + (Math.random() - .5) * 5, 2, c.p.tz * c.v * .5 + (Math.random() - .5) * 5], '#3a3634', 1.5, 1.2, 0, 5, .5); } };
+  /** Tự lái theo giữa đường khi đang mất hình, để cuộc đua (và người chơi kia) không phải chờ. */
+  const auto = () => { const b = car.path.at(car.p.s + 8 + car.v * .35), r = Math.atan2(b.tx, -b.tz) + clamp(-car.p.d * .05, -.3, .3) - car.course; return { steer: steerFor(car, b.curv * car.v + Math.atan2(Math.sin(r), Math.cos(r)) * 2.4), brake: car.v > 30 && Math.abs(b.curv) * car.v > 40 / car.v, nitro: false }; };
   function draw(dt: number) {
     tm += dt; const real = dt;
     // quay chậm rất ngắn khi vừa rời dốc (chơi mạng sẽ tắt phần này)
     slow = Math.max(0, slow - real); ts += ((slow > 0 ? .45 : 1) - ts) * Math.min(1, real * (slow > 0 ? 14 : 6)); dt *= ts; let left = dt * PACE; dt = left; if (count > 0) dt = real;
     if (count > 0) { const a = Math.ceil(count - .2); count -= dt; const b = Math.ceil(count - .2); if (a !== b || a === 3 && count > 3) { popup(b > 0 ? '' + b : 'Chạy!'); au?.play(b > 0 ? 'count' : 'start'); } if (b > 0) left = 0; }
-    const inp = { steer: clamp(K.r - K.l + an, -1, 1), brake: !!K.b || tapped.b, nitro: !!K.n || tapped.n }; tapped.b = tapped.n = false; const n = Math.max(1, Math.ceil(left * 120)); if (left > 0) { const raw = inp.steer; for (let i = 0; i < n; i++) { inp.steer = smoothSteer(raw, left / n / PACE); car.step(left / n, ended ? { steer: 0, brake: false, nitro: false } : inp); } const m = Math.ceil(left * 60 - .01) || 1, rv = race.rivals.map(r => r.car); for (let i = 0; i < m; i++) { race.step(left / m); street.step(left / m, car, rv); arms?.step(left / m); } if (arms && !ended) { if (flip) arms.swap(car); if (shoot) arms.fire(car); } shoot = flip = false; for (const c of rv) { if (c.events.includes('wreck')) boom(c, 10); c.events.length = 0; } }
+    const inp = { steer: clamp(K.r - K.l + an, -1, 1), brake: !!K.b || tapped.b, nitro: !!K.n || tapped.n }; tapped.b = tapped.n = false; if (lost) Object.assign(inp, auto()); const n = Math.max(1, Math.ceil(left * 120)); if (left > 0) { const raw = inp.steer; for (let i = 0; i < n; i++) { inp.steer = smoothSteer(raw, left / n / PACE); car.step(left / n, ended ? { steer: 0, brake: false, nitro: false } : inp); } const m = Math.ceil(left * 60 - .01) || 1, rv = race.rivals.map(r => r.car); for (let i = 0; i < m; i++) { race.step(left / m); street.step(left / m, car, rv); arms?.step(left / m); } if (arms && !ended) { if (flip) arms.swap(car); if (shoot) arms.fire(car); } shoot = flip = false; for (const c of rv) { if (c.events.includes('wreck')) boom(c, 10); c.events.length = 0; } }
     if (arms) armsFx(arms, dt); guns.draw(arms, tm, dt, car.x, car.z);
     if (!final && save.mode !== 1 && race.t > 3 && car.prog > main.length * (save.laps - (save.laps > 1 ? 1 : .4))) { final = true; if (save.laps > 1) popup('Vòng cuối!'); if (save.map !== 'dl' && save.mode === 0) au?.track(`m_${song()}2`); }   // vòng cuối: nhạc dồn dập hơn
     for (const e of car.events.splice(0)) {
@@ -267,7 +270,7 @@ async function boot() {
     cull(car.x, car.z, farK); drawRivals(garage ? [] : race.rivals.map(r => r.car), tm); drawStreet(car.x, car.z, Math.sin(cy), -Math.cos(cy)); const dk = car.path === main ? dim(car.p.s) : 0; paint.envMapIntensity = 1.25 - .95 * dk; gloss.uA.value = 1 + 2.4 * dk; fill.intensity = md.hemI * (1 - .4 * dk); flare.visible = md.flare > 0 && dk < .5;
     const U = post.u; U.time.value = tm % 10; blurV += ((car.boost ? .07 + car.boost * .035 : clamp((car.v - 50) / 400, 0, .05)) + kick * .06 - blurV) * Math.min(1, real * 5 || 1); U.blur.value = blurV; U.ca.value = (car.boost > 2 ? .005 : car.boost ? .0025 : 0) + kick * .004; U.flash.value.multiplyScalar(Math.exp(-real * 5)); U.wob.value = Math.max(0, U.wob.value - real * 1.6);
     const sv = sunV.copy(md.low).multiplyScalar(1500).add(cam.position).project(cam); U.sun.value.set(sv.x * .5 + .5, sv.y * .5 + .5, sv.z < 1 && Math.abs(sv.x) < 1.5 && Math.abs(sv.y) < 1.5 ? clamp(1.5 - Math.max(Math.abs(sv.x), Math.abs(sv.y)), 0, 1) * (md.id === 'dusk' ? 1 : md.id === 'day' ? .35 : 0) : 0);
-    if (TIER[hard].fx) stats = post.render(S, cam); else { R.setRenderTarget(null); R.render(S, cam); stats = { calls: R.info.render.calls, triangles: R.info.render.triangles }; }
+    if (lost) { /* chưa có hình, chỉ chạy mô phỏng */ } else if (TIER[hard].fx) stats = post.render(S, cam); else { R.setRenderTarget(null); R.render(S, cam); stats = { calls: R.info.render.calls, triangles: R.info.render.triangles }; }
     const zi = ZI[car.path === main ? zoneAt(car.p.s) : map.id === 'dn' && car.path === cuts[1] ? 'biển' : 'rừng']; if (au && real > 0) au.update({ v: count > .2 ? 0 : car.v, boost: car.boost, drift: !!car.drift || car.over > .25 || Math.abs(car.yaw) > .2, spin: car.spin > 0 || car.wreck > 0 || car.skid > 0, ground: car.ground, brake: !!K.b, dirt: car.onDirt, sea: zi.water ?? 0, city: zi.city ? 1 : 0, forest: zi.green ? 1 : 0 }, real);
     // HUD
     hud -= real; if (hud <= 0) { hud = .066; put('kmh', '' + Math.round(car.v * 3.9 * PACE)); put('rank', save.mode === 1 ? '' : `${race.rank}/${race.rivals.length + 1}`); put('lapn', save.mode === 1 ? 'Vòng ' + car.lap : `Vòng ${Math.min(car.lap, save.laps)}/${save.laps}`); put('lapt', fmt(save.mode === 1 ? car.lapT : race.done || race.t)); put('best', save.mode === 1 && save.best[save.map] ? 'Tốt nhất ' + fmt(save.best[save.map]) : ''); ($('dbar').firstElementChild as HTMLElement).style.transform = `scaleX(${car.dmg.toFixed(2)})`;
@@ -275,30 +278,32 @@ async function boot() {
       dots.forEach((e, i) => { const c = i ? race.rivals[i - 1]?.car : car; if (!c) { e.style.transform = 'translate(-99px,0)'; return; } const q = mp(c.x, c.z); e.style.transform = `translate(${(mapBox.x + q[0] * mapBox.k).toFixed(1)}px,${(mapBox.y + q[1] * mapBox.k).toFixed(1)}px)`; });
     }
   }
+  let frames = 0, acc = 0, bad = 0, pt = 0, from = -1, base = 0, capped = false;
   /* ---------- Mất kết nối card đồ họa ---------- */
-  // Trình duyệt có thể ngắt WebGL bất cứ lúc nào: driver khởi động lại, hết bộ nhớ, máy vừa ngủ dậy. Khi đó phải dừng đua, đợi nối lại rồi dựng lại cảnh.
-  const cv = $('c'); let lostT = 0, wasRun = false, losses = 0;
-  const giveUp = () => { $('txt').textContent = 'Trình duyệt chưa nối lại được card đồ họa. Hãy tải lại trang; nếu vẫn bị, đóng hẳn trình duyệt rồi mở lại.'; $('reload').hidden = false; };
-  $('reload').onclick = () => location.reload();
+  // Trình duyệt có thể ngắt WebGL bất cứ lúc nào: driver khởi động lại, hết bộ nhớ, máy vừa ngủ dậy.
+  // Cuộc đua KHÔNG dừng: mô phỏng chạy tiếp, xe tự lái, có hình lại thì trả lái ngay. Cảnh giữ nguyên trong RAM nên chỉ phải nạp lại lên card.
+  const cv = $('c'), LB = $('lostbox'); let lostT = 0, losses = 0, gave = false, wasRun = false;
+  const giveUp = () => { gave = true; wasRun = run; run = false; ac_?.suspend().catch(() => {}); show('msg'); $('mt').textContent = 'Card đồ họa bị ngắt'; $('txt').textContent = 'Trình duyệt chưa nối lại được card đồ họa. Hãy tải lại trang; nếu vẫn bị, đóng hẳn trình duyệt rồi mở lại.'; $('reload').hidden = false; };
+  $('reload').onclick = () => location.reload(); $('map').addEventListener('contextrestored', () => minimap());
+  const wipe = () => { drop(A, S); envRT?.dispose(); envRT = null; S.environment = null; post.drop(); sun.shadow.map?.dispose(); (sun.shadow as any).map = null; };
   cv.addEventListener('webglcontextlost', e => {
-    e.preventDefault(); if (lost) return; lost = true; losses++; wasRun ||= run || !$('paused').hidden; run = false; clear(); ac_?.suspend().catch(() => {}); store.set('dn-safe', '' + Math.min(5, Math.max(3, hard + 1)));
-    if (!busy && holder) { S.remove(holder); release(A, holder); holder = null; envRT?.dispose(); envRT = null; }   // bỏ ngay lúc này, vì khi nối lại các mã cũ không còn hợp lệ
-    show('msg'); $('mt').textContent = 'Card đồ họa bị ngắt'; $('txt').textContent = 'Đang nối lại, cuộc đua được giữ nguyên'; progress(.1); clearTimeout(lostT); lostT = window.setTimeout(giveUp, 7000);
+    e.preventDefault(); clearTimeout(lostT); lostT = window.setTimeout(giveUp, 8000); if (!lost) { lost = true; losses++; store.set('dn-safe', '' + Math.min(5, Math.max(3, hard + 1))); } LB.hidden = false; cv.style.visibility = 'hidden'; if (!building) wipe();
   });
   cv.addEventListener('webglcontextrestored', async () => {
-    clearTimeout(lostT); $('reload').hidden = true; while (busy) await wait(); if (losses > 3) return giveUp();
+    const t0 = performance.now(); clearTimeout(lostT); while (building) await wait(); if (losses > 4) return giveUp(); const n = losses;
     try {
-      if (mode === 1) { mode = 0; store.set('dn-q', '0'); } AUTO = Math.min(5, Math.max(3, hard + 1)); lock = false; calKey = ''; setModeText(); tier = mode === 2 ? 5 : AUTO; lost = false; await build(true); await warm(); if (lost) return; snap = true; draw(0);
-      if (wasRun) show('paused'); else { show('menu'); menu(); } if (!ended && !wasRun) started = false; wasRun = false;
+      if (mode === 1) { mode = 0; store.set('dn-q', '0'); setModeText(); } AUTO = Math.min(5, Math.max(3, hard + 1)); lock = false; calKey = ''; from = -1; bad = 0; tier = mode === 2 ? 5 : AUTO;
+      refill(); envMap(); applyQ(); await warm(); if (n !== losses || R.getContext().isContextLost()) return;
+      lost = false; trails.forEach(t => t.clear()); snap = true; car.inv = Math.max(car.inv, 1.5); LB.hidden = true; cv.style.visibility = ''; minimap(); $('reload').hidden = true;
+      if (gave) { gave = false; if (wasRun) go(); else if (!busy) { show('menu'); menu(); } } else if (!run && !busy) draw(0); if (run) popup('Bạn lái tiếp!'); console.info('Nối lại card đồ họa sau', Math.round(performance.now() - t0), 'ms');
     } catch (x) { console.error(x); giveUp(); }
   });
-  new ResizeObserver(() => { if (!built || lost) return; resize(); if (!run) draw(0); }).observe($('stage')); setMode(); busy = true; await build(); grid(); await warm(); busy = false; if (!lost) { draw(0); show('menu'); menu(); }
+  new ResizeObserver(() => { if (!built || lost) return; resize(); if (!run) draw(0); }).observe($('stage')); setMode(); busy = true; await build(); grid(); await warm(); busy = false; while (lost) await wait(); draw(0); show('menu'); menu();
   // Vẽ theo mọi nhịp màn hình, không giới hạn. Dưới 57 FPS thì hạ dần tới bậc nhẹ nhất; chỉ khi hạ hết cỡ mà không nhanh hơn chút nào mới kết luận máy hoặc trình duyệt khóa nhịp.
-  let frames = 0, acc = 0, bad = 0, pt = 0, from = -1, base = 0, capped = false;
   const loop = (t: number) => {
-    requestAnimationFrame(loop); const gap = t - pt; pt = t; if (lost) return;
-    if (!run) { if (tab === 'garage' && !$('menu').hidden) { garage = true; draw(Math.min(.05, gap / 1000)); garage = false; } return; }
-    const dt = (t - last) / 1000; last = t; if (dt <= 0) return; draw(Math.min(.05, dt)); frames++; acc += dt;
+    requestAnimationFrame(loop); const gap = t - pt; pt = t;
+    if (!run) { if (lost) return; if (tab === 'garage' && !$('menu').hidden) { garage = true; draw(Math.min(.05, gap / 1000)); garage = false; } return; }
+    const dt = (t - last) / 1000; last = t; if (dt <= 0) return; if (lost) { for (let q = Math.min(dt, 8); q > .001 && run; q -= .05) draw(Math.min(.05, q)); frames = acc = 0; return; } draw(Math.min(.05, dt)); frames++; acc += dt;
     if (acc < 1) return; const f = frames / acc; put('fps', Math.round(f) + ' FPS, bậc ' + tier + (capped && f < 57 ? ` (máy khóa nhịp, 1 khung chỉ tốn ${costMs.toFixed(0)} ms)` : '')); frames = acc = 0; if (mode || lock) return;
     if (f >= 57) { bad = 0; from = -1; return; } bad += f < 42 ? 2 : 1; if (bad < 2) return; bad = -1; if (from < 0) { from = tier; base = f; }
     if (tier < LAST) { tier += f < 34 && tier < LAST - 1 ? 2 : 1; applyQ(true); } else { lock = true; if (f < base * 1.12 && costMs && costMs < 14) { capped = true; tier = from; applyQ(true); } }

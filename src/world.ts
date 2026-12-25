@@ -8,6 +8,7 @@ import { dim, type Street, type Kind, type VKind } from './street.ts';
 import { slick, dropLite, waterMat, rocky, carMat } from './light.ts';
 import type { Car } from './car.ts';
 import { landmarks } from './landmarks.ts';
+import { drawn } from './tex.ts';
 import { bake, type Lod } from './bake.ts';
 import type { Mood } from './mood.ts';
 
@@ -66,10 +67,15 @@ function terrain(root: T.Group, A: Assets) {
 function set(g: T.BufferGeometry, p: number[], n?: number[], uv?: number[], c?: number[]) { g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); if (n) g.setAttribute('normal', new T.Float32BufferAttribute(n, 3)); if (uv) g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); if (c) g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); }
 const made: T.Texture[] = [];
 /** Trả bộ nhớ GPU của màn cũ. Ảnh dùng chung sẽ tự nạp lại khi cần. */
+/** Card đồ họa bị ngắt: bỏ mọi mã GPU cũ nhưng giữ nguyên cảnh, Three.js sẽ tự nạp lại ở lần vẽ sau. */
+export function drop(A: Assets, S: T.Object3D) {
+  S.traverse(o => { const m = o as T.Mesh; if (!m.geometry) return; m.geometry.dispose(); if (o instanceof T.InstancedMesh) o.dispose(); for (const q of [m.material].flat()) q.dispose(); }); for (const t of made) t.dispose(); for (const k in A.tex) A.tex[k].dispose();
+}
+export const refill = () => { for (const t of made) t.userData.refill?.(); };
 export function release(A: Assets, holder: T.Object3D) {
   const mats = new Set<T.Material>(); holder.traverse(o => { const m = o as T.Mesh; if (!m.geometry) return; m.geometry.dispose(); if (o instanceof T.InstancedMesh) o.dispose(); for (const q of [m.material].flat()) mats.add(q); }); mats.forEach(m => m.dispose()); for (const t of made.splice(0)) t.dispose(); for (const k in A.tex) if (k !== 'shadow') A.tex[k].dispose();
 }
-function canvasTex(w: number, h: number, f: (c: CanvasRenderingContext2D) => void, srgb = true) { const e = document.createElement('canvas'); e.width = w; e.height = h; f(e.getContext('2d', { willReadFrequently: true })!); const t = new T.CanvasTexture(e); if (srgb) t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; made.push(t); return t; }
+function canvasTex(w: number, h: number, f: (c: CanvasRenderingContext2D) => void, srgb = true) { const t = drawn(w, h, f, srgb); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; made.push(t); return t; }
 function rippleTex() {   // normal map sóng, lặp được
   const N = 256, W = [[1, 2, .9], [3, -1, .8], [-2, 5, .6], [7, 3, .4], [5, -8, .35], [-11, 6, .25], [13, 9, .2]];
   return canvasTex(N, N, c => { const im = c.createImageData(N, N); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let a = 0, b = 0; W.forEach(([kx, ky, m], i) => { const q = Math.cos((kx * x + ky * y) / N * Math.PI * 2 + i * 1.7) * m; a += q * Math.sign(kx) * Math.min(1, Math.abs(kx) / 4 + .4); b += q * Math.sign(ky) * Math.min(1, Math.abs(ky) / 4 + .4); }); const i = (y * N + x) * 4; im.data[i] = 128 + a * 36; im.data[i + 1] = 128 + b * 36; im.data[i + 2] = 235; im.data[i + 3] = 255; } c.putImageData(im, 0, 0); }, false);

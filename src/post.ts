@@ -31,6 +31,7 @@ c=mix(c,c*c*(3.-2.*c),.18);float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),
 c*=1.-.34*smoothstep(.35,.95,r);c=clamp(c,0.,1.);c=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));gl_FragColor=vec4(c+(h(v+time)-.5)/255.,1.);}`, this.u);
     this.q = new T.Mesh(new T.PlaneGeometry(2, 2), this.final); this.q.frustumCulled = false; this.s.add(this.q);
   }
+  drop() { this.scene?.dispose(); this.mips.forEach(m => m.dispose()); }
   get target() { return this.scene; }
   resize(w: number, h: number, samples: number, bloom: boolean) {
     this.scene?.dispose(); this.mips.forEach(m => m.dispose()); this.bloomOn = bloom; w = Math.max(2, w | 0); h = Math.max(2, h | 0);

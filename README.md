@@ -38,5 +38,5 @@ Game vẽ theo mọi nhịp màn hình, không giới hạn. Trước khi đua, 
 ## Mất kết nối card đồ họa
 
 - `applyQ(true)` là hạ bậc giữa cuộc đua: chỉ đổi độ phân giải và tầm vẽ. Đừng đổi bóng, hậu kỳ hay `LITE` lúc đang chạy, vì mọi shader sẽ phải biên dịch lại.
-- Khi có `webglcontextlost`, game dừng, giải phóng cảnh; khi `webglcontextrestored` thì `build(true)` dựng lại màn và giữ nguyên cuộc đua.
+- Khi có `webglcontextlost`, cuộc đua không dừng: mô phỏng chạy tiếp và `auto()` lái hộ. Khi `webglcontextrestored`, cảnh vẫn còn trong RAM nên chỉ nạp lại lên card (`drop`, `refill`, `envMap`), khoảng nửa giây.
 - `dn-safe` trong localStorage giữ bậc khởi đầu an toàn sau khi bị ngắt. Chọn Đồ họa: đẹp nhất để xóa.

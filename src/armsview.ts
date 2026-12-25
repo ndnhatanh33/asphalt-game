@@ -1,5 +1,6 @@
 // Hiển thị chế độ vũ khí: hộp vật phẩm, đạn, mìn, khiên, tia đạn, quầng nổ. Mỗi loại một InstancedMesh nên chỉ thêm vài lệnh vẽ.
 import * as T from 'three';
+import { drawn } from './tex.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { OUT } from './light.ts';
 import type { Arms } from './arms.ts';
@@ -7,7 +8,7 @@ import type { Arms } from './arms.ts';
 export function armsView(S: T.Object3D) {
   const G = new T.Group(); S.add(G);
   const inst = (g: T.BufferGeometry, m: T.Material, n: number) => { const q = new T.InstancedMesh(g, m, n); q.frustumCulled = false; q.count = 0; G.add(q); return q; };
-  const face = document.createElement('canvas'); face.width = face.height = 128; { const c = face.getContext('2d', { willReadFrequently: true })!; c.fillStyle = '#d8d8d8'; c.fillRect(0, 0, 128, 128); c.strokeStyle = '#ffffff'; c.lineWidth = 12; c.strokeRect(6, 6, 116, 116); c.fillStyle = '#fff'; c.font = 'italic 800 96px Saira,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('?', 62, 70); } const tx = new T.CanvasTexture(face); tx.colorSpace = T.SRGBColorSpace;
+  const tx = drawn(128, 128, c => { c.fillStyle = '#d8d8d8'; c.fillRect(0, 0, 128, 128); c.strokeStyle = '#ffffff'; c.lineWidth = 12; c.strokeRect(6, 6, 116, 116); c.fillStyle = '#fff'; c.font = 'italic 800 96px Saira,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('?', 62, 70); }, true);
   const add = (c: T.Color, o = 1) => new T.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: T.AdditiveBlending, depthWrite: false, fog: false });
   const box = inst(new T.BoxGeometry(1.7, 1.7, 1.7), new T.MeshBasicMaterial({ map: tx }), 90), BC = ['#ff5a2a', '#ffc21e', '#28c76a', '#2aa8ff', '#b05aff'].map(c => new T.Color(c).multiplyScalar(1.25)); for (let i = 0; i < 90; i++) box.setColorAt(i, BC[i % 5]);
   // vỏ quả cầu có viền sáng: khiên, bong bóng, bom nước
