@@ -3,6 +3,7 @@
 <title>Đua xe Việt Nam</title>
 <meta name="claude:search" content="Game đua xe 3D kiểu arcade như Asphalt chạy trên trình duyệt điện thoại. Người chơi chọn đường đua Đà Nẵng, Đèo Hải Vân, TP. Hồ Chí Minh, Cần Thơ hoặc Đà Lạt, chọn trời sáng, hoàng hôn hay tối, đua với 1 tới 5 đối thủ máy hoặc chơi online 2 người, drift, nitro, bay dốc, dùng tên lửa, bom nước, vỏ chuối, nam châm, đĩa bay ở chế độ vũ khí, hạ gục xe khác, kiếm xu và nâng cấp xe trong garage.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="icon" type="image/png" href="./assets/logo.png"><link rel="apple-touch-icon" href="./assets/logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@0,500;0,700;1,800&display=swap">
 </head><body>
 <div id="stage">
@@ -22,7 +23,7 @@
     <button id="pause" aria-label="Tạm dừng">II</button>
   </div>
   <div class="cover" id="menu" hidden>
-    <header><h1>Đua xe Việt Nam</h1><nav><button data-tab="race">Đường đua</button><button data-tab="net">Chơi 2 người</button><button data-tab="garage">Garage</button><button data-tab="set">Cài đặt</button></nav><b id="coins"></b></header>
+    <header><img class="logo" src="./assets/logo.png" alt="" width="40" height="40"><h1>Đua xe Việt Nam</h1><nav><button data-tab="race">Đường đua</button><button data-tab="net">Chơi 2 người</button><button data-tab="garage">Garage</button><button data-tab="set">Cài đặt</button></nav><b id="coins"></b></header>
     <section id="t-race">
       <div id="maps"></div>
       <div class="opts" id="opts"></div>
@@ -53,7 +54,7 @@
   </div>
   <div class="cover mid" id="paused" hidden><h1 id="pt">Tạm dừng</h1><p id="ps" hidden>Người kia vẫn đang đua nên trận không dừng. Máy đang lái thay bạn.</p><div class="row"><button class="hot" id="cont">Chạy tiếp</button><button id="again">Đua lại</button><button id="home">Về menu</button></div></div>
   <div class="cover mid" id="over" hidden><h1 id="ot"></h1><ol id="ol"></ol><p id="ow"></p><div class="row"><button class="hot" id="re">Đua lại</button><button id="oh">Về menu</button></div></div>
-  <div class="cover mid" id="msg"><h1 id="mt">Đua xe Việt Nam</h1><span id="txt">Đang tải</span><div id="bar"><i></i></div><button class="hot" id="reload" hidden>Tải lại trang</button></div>
+  <div class="cover mid" id="msg"><img class="logo" src="./assets/logo.png" alt="" width="112" height="112"><h1 id="mt">Đua xe Việt Nam</h1><span id="txt">Đang tải</span><div id="bar"><i></i></div><button class="hot" id="reload" hidden>Tải lại trang</button></div>
 </div>
 <script type="module" src="/src/main.ts"></script>
 </body></html>

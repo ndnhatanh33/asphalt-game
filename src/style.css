@@ -73,3 +73,5 @@ ul{list-style:none;margin:0;padding:0;max-width:74ch;display:grid;gap:5px;font-s
 .room{display:flex;align-items:center;gap:14px;width:100%;padding:10px 12px 10px 16px;border-radius:12px;background:#ffffff1c}.room div{flex:1;display:grid}.room b{font-size:18px;overflow-wrap:anywhere}.room span{font-size:14px}.room button{min-height:48px;padding:0 28px;border-radius:12px}
 #mate{position:absolute;left:0;top:0;padding:1px 9px;border-radius:8px;background:#f2a900;color:#241016;font:700 14px/1.35 Saira,sans-serif;white-space:nowrap;pointer-events:none;will-change:transform}#dots i.mate{background:#f2a900;width:10px;height:10px;margin:-5px}#ps{margin:0;max-width:48ch}
 @media(orientation:portrait){nav{gap:0}nav button{padding:0 9px;font-size:15px;white-space:nowrap}}
+.logo{border-radius:22%;display:block;flex:none}header .logo{margin-right:-8px}
+@media(max-height:330px){#msg .logo{width:72px;height:72px}}
