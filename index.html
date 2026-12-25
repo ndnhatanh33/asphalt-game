@@ -11,7 +11,7 @@
   <div id="lostbox" role="status" hidden>Đang nối lại hình ảnh, xe tự lái</div>
   <div id="hudbox">
     <div class="h" id="lap"><b id="rank"></b><span id="lapn"></span><span id="lapt">0:00.0</span><small id="best"></small></div>
-    <canvas id="map" width="180" height="180" aria-hidden="true"></canvas><div id="dots" aria-hidden="true"></div>
+    <div class="h" id="street"></div><canvas id="map" width="180" height="180" aria-hidden="true"></canvas><div id="dots" aria-hidden="true"></div>
     <div class="h" id="spd"><span id="kmh">0</span> <small>km/h</small></div>
     <div id="nbar"><i></i></div><div id="dbar"><i></i></div>
     <div id="fps"></div><div id="pop" aria-live="polite"></div>
@@ -25,6 +25,7 @@
   <div class="cover" id="menu" hidden>
     <header><img class="logo" src="./assets/logo.png" alt="" width="40" height="40"><h1>Đua xe Việt Nam</h1><nav><button data-tab="race">Đường đua</button><button data-tab="net">Chơi 2 người</button><button data-tab="garage">Garage</button><button data-tab="set">Cài đặt</button></nav><b id="coins"></b></header>
     <section id="t-race">
+      <div class="seg" id="kind" role="group" aria-label="Loại đường"><button>Đường thật theo bản đồ</button><button>Đường tự thiết kế</button></div>
       <div id="maps"></div>
       <div class="opts" id="opts"></div>
       <p id="soft" hidden>Trình duyệt đang vẽ bằng CPU nên game sẽ rất chậm. Trong cài đặt trình duyệt, mở mục Hệ thống, bật “Sử dụng tính năng tăng tốc đồ họa khi có thể” rồi mở lại trình duyệt.</p>
@@ -34,7 +35,7 @@
       <label class="nick">Tên của bạn <input id="nick" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Người chơi"></label>
       <div id="nbox"></div>
     </section>
-    <section id="t-garage" hidden><div id="ups"></div><div class="row" id="cols"></div></section>
+    <section id="t-garage" hidden><div id="mods" role="group" aria-label="Mẫu xe"></div><div class="row" id="cols"></div><div id="ups"></div></section>
     <section id="t-set" hidden>
       <div class="row"><button id="ctl"></button><button id="mus"></button><button id="sfx"></button><button id="q"></button><button id="bench">Đo máy</button></div>
       <textarea id="benchout" rows="8" readonly hidden aria-label="Kết quả đo máy"></textarea>
@@ -46,10 +47,10 @@
         <li><b>Va chạm</b> làm mất tốc độ và hỏng xe. Thanh đỏ đầy là nát xe. Muốn hạ gục xe khác thì phải nitro hai nấc trở lên, hoặc bay đè lên.</li>
         <li><b>Đua vũ khí</b> cán hộp ? để quay vật phẩm, chạm nút trên NITRO để dùng, chạm ô nhỏ ở góc nút để đổi món (giữ được 2 món). Khung ngắm hiện trên xe sắp bị bắn.</li>
         <li><b>Tên lửa</b> tự bám xe trước. <b>Hỏa tiễn</b> bắn thẳng 3 quả. <b>Bom nước</b> nhốt xe vào bong bóng, dính thì lắc trái phải để thoát. <b>Vỏ chuối</b> thả phía sau. <b>Nam châm</b> hút bạn tới xe trước. <b>Đĩa bay</b> làm chậm xe dẫn đầu. <b>Khiên</b> đỡ được mọi thứ. Xoay 360° đúng lúc né được tên lửa và bom nước.</li>
-        <li><b>Chơi 2 người</b> một người tạo phòng, người kia bấm Vào. Hai xe đều là xe nguyên bản để công bằng. Trận không tạm dừng được: ai rời máy thì máy lái thay, quay lại là lái tiếp.</li>
+        <li><b>Chơi 2 người</b> một người tạo phòng, người kia bấm Vào. Mỗi người dùng mẫu xe và màu mình chọn, sức mạnh hai xe như nhau để công bằng. Trận không tạm dừng được: ai rời máy thì máy lái thay, quay lại là lái tiếp.</li>
         <li><b>Mũi tên xanh</b> trên đường là thảm tăng tốc, cán lên để vọt nhanh hơn.</li>
       </ul>
-      <small id="cred">Xe: “Car Concept” của Eric Chadwick, Darmstadt Graphics Group GmbH (CC BY 4.0, đã chỉnh sửa). Tiếng lốp: Tom Haigh (CC BY 3.0). Trời, cây, vân đá: Poly Haven (CC0). Động cơ, va chạm, sóng biển, nhạc của MintoDog, Zane Little Music, vitalezzz, Ansimuz: CC0 từ OpenGameArt.</small>
+      <small id="cred">Xe: “Car Concept” của Eric Chadwick, Darmstadt Graphics Group GmbH (CC BY 4.0, đã chỉnh sửa). Tiếng lốp: Tom Haigh (CC BY 3.0). Trời, cây, vân đá: Poly Haven (CC0). Động cơ, va chạm, sóng biển, nhạc của MintoDog, Zane Little Music, vitalezzz, Ansimuz: CC0 từ OpenGameArt. Đường, sông, nhà của các màn đường thật: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL), qua Overture Maps Foundation. Độ cao: AWS Terrain Tiles.</small>
     </section>
   </div>
   <div class="cover mid" id="paused" hidden><h1 id="pt">Tạm dừng</h1><p id="ps" hidden>Người kia vẫn đang đua nên trận không dừng. Máy đang lái thay bạn.</p><div class="row"><button class="hot" id="cont">Chạy tiếp</button><button id="again">Đua lại</button><button id="home">Về menu</button></div></div>

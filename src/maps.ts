@@ -1,6 +1,9 @@
 // Dữ liệu 4 màn đua: tim đường, đoạn cảnh, cầu, hầm, dốc, địa hình. Chỉ có số liệu và toán thuần.
 import type { Pt } from './track.ts';
-export type MapId = 'dn' | 'hv' | 'hcm' | 'ct' | 'dl';
+import { realMap, type Real } from './real.ts';
+export type BaseId = 'dn' | 'hv' | 'hcm' | 'ct' | 'dl';
+/** r… là màn đường thật. */
+export type MapId = BaseId | 'rdn' | 'rhv' | 'rhcm' | 'rct' | 'rdl';
 export type Zone = 'phố' | 'cầu Rồng' | 'rừng' | 'hầm' | 'Cầu Vàng' | 'ven biển' | 'biển' | 'núi đá' | 'đèn lồng' | 'cầu' | 'ven sông' | 'chợ nổi' | 'vườn dừa' | 'ruộng' | 'thông' | 'hồ' | 'vườn hoa' | 'biệt thự' | 'đèo' | 'làng chài';
 /** Tính chất của từng đoạn: build = kiểu nhà sát đường, water/city/green = âm thanh nền. */
 export const ZI: Record<Zone, { build?: 'city' | 'beach' | 'old' | 'villa'; palm?: boolean; water?: number; city?: boolean; green?: boolean }> = {
@@ -9,7 +12,7 @@ export const ZI: Record<Zone, { build?: 'city' | 'beach' | 'old' | 'villa'; palm
 };
 type P2 = [number, number];
 export interface MapDef {
-  id: MapId; name: string; desc: string; banner: string; tunnel: string; ctrl: Pt[]; width: (x: number, z: number) => number; start: P2; marks: [number, number, Zone][];
+  id: MapId; /** phong cách nhà cửa, nhạc, cây; màn đường thật dùng chung với màn cùng thành phố */ base?: MapId; /** có khi là màn đường thật */ real?: Real; /** vạch xuất phát tính theo mét dọc đường */ startS?: number; name: string; desc: string; banner: string; tunnel: string; ctrl: Pt[]; width: (x: number, z: number) => number; start: P2; marks: [number, number, Zone][];
   /** đường gập ghềnh: [x0, z0, x1, z1, cao, bước sóng] theo mét */ waves?: number[][];
   tunnels: { a: P2; b: P2; rock?: boolean }[]; bridges: { a: P2; b: P2; gold?: boolean }[]; cuts: Pt[][]; cutNames: string[]; /** nhánh nào là đường nhựa rộng (ngã ba chữ Y), còn lại là đường tắt hẹp */ wide: number[];
   /** [đường, x, z, lệch, rộng, dài, cao, xoay] */ ramps: number[][]; /** [đường, x, z, lệch] */ bottles: number[][];
@@ -26,7 +29,7 @@ export const LAKE = { x: 172, z: 60, a: 108, b: 150 };
 const lake = (x: number, z: number) => Math.hypot((x - LAKE.x) / LAKE.a, (z - LAKE.z) / LAKE.b);
 export const HAU = [62, 418];
 
-export const MAPS: Record<MapId, MapDef> = {
+const OWN: Record<BaseId, MapDef> = {
   dn: {
     id: 'dn', name: 'Đà Nẵng', desc: 'Cầu Rồng, đèo Hải Vân, Cầu Vàng, Ngũ Hành Sơn', banner: 'ĐÀ NẴNG', tunnel: 'HẦM HẢI VÂN', start: [0, 215],
     ctrl: [
@@ -129,3 +132,6 @@ export const MAPS: Record<MapId, MapDef> = {
     block: (x, z) => x < 60 && x > -330 && z > 60 && z < 560 ? [.55, 0] : [0, 0], trees: (x, z) => z < -110 && !(x < -170 && z > -330) || x < -420 || z > 480 ? 1 : x > 20 && lake(x, z) < 1.35 ? .1 : .3, kinds: [2, 3, 2, 3, 2, 4], far: 'núi', sea: false,
   },
 };
+export const MAPS = { ...Object.fromEntries((['rdn', 'rhcm', 'rct', 'rdl', 'rhv'] as MapId[]).map(id => [id, realMap(id)])), ...OWN } as Record<MapId, MapDef>;
+/** Thành phố của màn, dùng cho nhạc, kiểu nhà, công trình. */
+export const city = (id: MapId) => MAPS[id].base ?? id;

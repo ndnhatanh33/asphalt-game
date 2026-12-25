@@ -10,7 +10,7 @@ export interface RoomLike { presence(p: Record<string, unknown>): Promise<void>;
 export interface Cfg { map: string; mood: string; mode: number; level: number; laps: number; bots: number }
 export type NetEv = ['f', number, string] | ['r', number, number] | ['x', string, number, number, string];
 export type Phase = 0 | 1 | 2 | 3;   // 0 rảnh, 1 trong phòng chờ, 2 đang tải đường, 3 đang đua
-interface Msg { u: string; n: string; p: Phase; g: string; h: number; to: string; k: number; c: Cfg | null; r: boolean; s: number; t: number; e: [number, number]; a: number; q: [number, number, ...unknown[]][]; x: number[][] }
+interface Msg { u: string; n: string; /** mẫu xe, màu */ v: [number, number]; p: Phase; g: string; h: number; to: string; k: number; c: Cfg | null; r: boolean; s: number; t: number; e: [number, number]; a: number; q: [number, number, ...unknown[]][]; x: number[][] }
 /** Hệ số giờ mô phỏng / giờ thật. */
 export const PACE = .8;
 export const STALE = 1000;
@@ -46,14 +46,14 @@ export class Puppet {
 const str = (v: unknown, n: number) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '').trim().slice(0, n) : '', num = (v: unknown, a = -1e15, b = 1e15) => typeof v === 'number' && Number.isFinite(v) ? clamp(v, a, b) : 0;
 function parse(v: unknown, maps: string[], moods: string[]): Msg | null {
   const m = v as Record<string, any>; if (!m || typeof m !== 'object' || !str(m.u, 24)) return null; const c = m.c;
-  return { u: str(m.u, 24), n: str(m.n, 14) || 'Người chơi', p: (num(m.p, 0, 3) | 0) as Phase, g: str(m.g, 24), h: num(m.h, -1, 1), to: str(m.to, 24), k: num(m.k), r: m.r === true, s: num(m.s), t: num(m.t), e: Array.isArray(m.e) ? [num(m.e[0]), num(m.e[1])] : [0, 0], a: num(m.a),
+  return { u: str(m.u, 24), v: Array.isArray(m.v) ? [num(m.v[0], 0, 30) | 0, num(m.v[1], 0, 30) | 0] : [0, 0], n: str(m.n, 14) || 'Người chơi', p: (num(m.p, 0, 3) | 0) as Phase, g: str(m.g, 24), h: num(m.h, -1, 1), to: str(m.to, 24), k: num(m.k), r: m.r === true, s: num(m.s), t: num(m.t), e: Array.isArray(m.e) ? [num(m.e[0]), num(m.e[1])] : [0, 0], a: num(m.a),
     c: c && maps.includes(c.map) && moods.includes(c.mood) ? { map: c.map, mood: c.mood, mode: num(c.mode, 0, 2) === 2 ? 2 : 0, level: num(c.level, 0, 2) | 0, laps: num(c.laps, 1, 3) | 0, bots: num(c.bots, 0, 4) | 0 } : null,
     q: Array.isArray(m.q) ? m.q.filter((e: any) => Array.isArray(e) && Number.isFinite(e[0]) && Number.isFinite(e[1])).slice(0, 24) : [], x: Array.isArray(m.x) ? m.x.filter(okCar).slice(0, 6) : [] };
 }
 export interface Saved { u: string; g: string; h: number; to: string; pn: string; k: number; s: number; c: Cfg; t: number }
 
 export class Net implements Link {
-  uid: string; nick = ''; role = -1; phase: Phase = 0; game = ''; round = 0; cfg: Cfg | null = null; start = 0; ready = false;
+  uid: string; nick = ''; look: [number, number] = [0, 0]; mateLook: [number, number] = [0, 0]; role = -1; phase: Phase = 0; game = ''; round = 0; cfg: Cfg | null = null; start = 0; ready = false;
   mate = ''; mateName = ''; /** thời gian đi về, ms */ rtt = 0; private off = 0; private best = 1e9; private seenT = 0; private seenAt = 0; private heard = 0; /** lần cuối nhận được xe của máy kia */ private carsAt = 0; private wasStale = false;
   /** máy kia đã chủ động rời trận */ left = false; /** đang nhận lại xe sau khi vắng mặt */ adopting: { since: number; gap: number; until: number } | null = null; /** lần cuối mô phỏng chạy: đứng lâu thì không gửi xe nữa */ simAt = 0;
   private out: [number, number, ...unknown[]][] = []; private ids: number; private ack = 0; puppets = new Map<number, Puppet>(); race: Race | null = null;
@@ -71,6 +71,13 @@ export class Net implements Link {
   /** Máy kia không gửi xe nữa (mất mạng, tắt màn hình, tải lại trang): máy này lái thay. */
   get stale() { return this.left || this.now - (this.phase === 3 ? Math.max(this.carsAt, this.now + this.wait * 1000) : this.heard) > STALE; }
   rooms() { return this.recs.filter(m => m.h === 0 && m.p === 1 && m.g && m.c && (!m.to || m.to === this.uid)); }
+  /** trong phòng chờ: máy kia im quá 2,5 giây */
+  get quiet() { return !!this.mate && this.now - this.heard > 2500; }
+  /** Mọi người đang mở game (trừ máy này), bản mới nhất của từng người. */
+  people() {
+    const by = new Map<string, Msg>(); for (const m of this.recs) { const o = by.get(m.u); if (!o || m.t > o.t) by.set(m.u, m); }
+    return [...by.values()].map(m => { const boss = m.h === 1 ? by.get(m.to) : null, mine = this.role >= 0 && m.g === this.game; return { u: m.u, n: m.n, mine, st: m.p === 3 ? 'đang đua' : m.p === 2 ? 'đang tải đường' : m.p === 1 ? m.h === 0 ? m.to ? 'chủ phòng, đã đủ 2 người' : 'đã mở phòng, đang chờ người' : mine ? 'đã vào phòng này' : 'đang ở phòng của ' + (boss?.n ?? 'người khác') : 'đang ở menu' }; }).sort((a, b) => +b.mine - +a.mine || a.n.localeCompare(b.n, 'vi'));
+  }
   host(cfg: Cfg) { this.reset(); this.role = 0; this.phase = 1; this.cfg = cfg; this.game = this.uid.slice(0, 6) + (this.now % 1e6).toString(36); this.tick(); this.onChange(); }
   join(m: { u: string; g: string; n: string }) { this.reset(); this.role = 1; this.phase = 1; this.game = m.g; this.mate = m.u; this.mateName = m.n; this.heard = this.now; this.tick(); this.onChange(); }
   setCfg(c: Cfg) { if (this.role === 0 && this.phase === 1) this.cfg = c; }
@@ -109,7 +116,7 @@ export class Net implements Link {
   tick() {
     this.poll(); const now = this.now, x: number[][] = [];
     if (this.live && this.race && !this.adopting && now - this.simAt < 300) for (let i = 0; i <= this.race.rivals.length; i++) if (this.drives(i)) { const c = this.car(i); if (c) x.push(pack(i, c, c === this.race.me ? this.race.done : this.race.rivals.find(r => r.car === c)!.done)); }
-    const head = { u: this.uid, n: this.nick, p: this.phase, g: this.game, h: this.role, to: this.mate, k: this.round, c: this.cfg, r: this.ready, s: this.start }, key = JSON.stringify(head);
+    const head = { u: this.uid, n: this.nick, v: this.look, p: this.phase, g: this.game, h: this.role, to: this.mate, k: this.round, c: this.cfg, r: this.ready, s: this.start }, key = JSON.stringify(head);
     if (this.role < 0 && key === this.last && now - this.sent < 4000) return; this.last = key; this.sent = now;
     let q = this.out; while (q.length && JSON.stringify(q).length > 1200) q = q.slice(0, -1);
     this.room.presence({ r: { ...head, t: now, e: [this.seenT, now - this.seenAt], a: this.ack, q, x } }).catch(() => {});
@@ -128,7 +135,7 @@ export class Net implements Link {
     if (A && now > A.until && this.adopting === A) { this.adopting = null; this.onAdopt(A.gap, false); }
   }
   private hear(m: Msg, now: number) {
-    this.seenT = m.t; this.seenAt = this.heard = now; this.mateName = m.n; if (this.left) this.left = false; if (m.x.length) this.carsAt = now;
+    this.seenT = m.t; this.seenAt = this.heard = now; this.mateName = m.n; this.mateLook = m.v; if (this.left) this.left = false; if (m.x.length) this.carsAt = now;
     if (m.e[0] > 0) { const rtt = now - m.e[0] - m.e[1]; if (rtt >= 0 && rtt < 5000) { this.rtt += (rtt - this.rtt) * (this.rtt ? .1 : 1); this.best *= 1.004; if (rtt <= this.best) { this.best = rtt + .5; this.off = m.t + rtt / 2 - now; } } } if (this.best > 1e8) this.off = m.t - now;
     if (this.role === 1) {
       if (this.phase === 1 && m.to && m.to !== this.uid) { this.reset(); this.onNote('Phòng đã đủ người'); this.onChange(); return; }

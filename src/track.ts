@@ -85,11 +85,19 @@ export class Path {
 }
 
 // ---- Màn đua đang dùng ---- (live binding: gọi setMap thì mọi nơi import đều thấy giá trị mới)
+/** Đường dẫn chỉ chạy một lần lúc xuất phát rồi nhập vào vòng kín (cầu Cần Thơ). */
+export let lead: Path | null = null;
+/** join: chỗ nhập vào vòng kín; from: vạch xuất phát trên đường dẫn. */
+export let join = 0, from = 0;
+/** Quãng đường đua của một điểm trên đường dẫn (âm vì chưa tới vạch tính vòng). */
+export const leadProg = (s: number) => lead ? s - lead.length - ((START - join + main.length) % main.length) : 0;
+/** Tên đường thật theo quãng đường. */
+export let streetsAt: [number, string][] = [];
 export let map: MapDef, main: Path, cuts: Path[], paths: Path[], ramps: Ramp[], pads: Pad[], bottles: { x: number; y: number; z: number }[], START = 0;
 /** Hầm: a..b là quãng đường, rock = hang đá. */
 export let tunnels: { a: number; b: number; rock: boolean }[] = [];
 /** Đoạn cầu do game tự dựng lan can: gold = Cầu Vàng. */
-export let bridges: { a: number; b: number; gold: boolean }[] = [];
+export let bridges: { a: number; b: number; gold: boolean; on?: Path }[] = [];
 /** Ngã ba: s..e là đoạn trên đường chính, side = nhánh rẽ sang bên nào (1 phải, -1 trái). */
 export let forks: { s: number; e: number; side: number; name: string; wide: boolean }[] = [];
 let marks: [number, Zone][] = [];
@@ -97,28 +105,44 @@ export function setMap(id: MapId) {
   const m = map = MAPS[id]; main = new Path(m.ctrl, true, m.width); const S = (p: [number, number]) => main.project(p[0], p[1]).s;
   // gập ghềnh: cộng thêm các gợn đồi trọn chu kỳ nên hai đầu vẫn liền mạch
   for (const [x0, z0, x1, z1, amp, len] of m.waves ?? []) { const a = S([x0, z0]), L = (S([x1, z1]) - a + main.length) % main.length, n = Math.max(1, Math.round(L / len)); for (let i = 0; i < main.n; i++) { const u = ((i * main.ds - a + main.length) % main.length) / L; if (u < 1) main.y[i] += amp * (.5 - .5 * Math.cos(u * n * 2 * Math.PI)); } }
-  START = S(m.start); marks = m.marks.map(([x, z, n], i) => [i ? S([x, z]) : 0, n]);
+  START = m.startS ?? S(m.start); marks = m.real ? m.real.zones.map(([s, z]) => [s, z] as [number, Zone]) : m.marks.map(([x, z, n], i) => [i ? S([x, z]) : 0, n]);
   tunnels = m.tunnels.map(t => ({ a: S(t.a), b: S(t.b), rock: !!t.rock })); bridges = m.bridges.map(t => ({ a: S(t.a), b: S(t.b), gold: !!t.gold }));
-  cuts = m.cuts.map(c => new Path(c, false, () => m.wide.includes(m.cuts.indexOf(c)) ? 7.4 : 5.5)); paths = [main, ...cuts];
+  cuts = m.cuts.map(c => new Path(c, false, () => m.wide.includes(m.cuts.indexOf(c)) ? 7.4 : 5.5)); paths = [main, ...cuts]; lead = null; streetsAt = m.real?.streetsAt ?? [];
+  if (m.real?.lead) { lead = new Path(m.real.lead, false, () => 8.6); paths.push(lead); const e = main.project(lead.x[lead.n - 1], lead.z[lead.n - 1]); join = e.s; START = (join + 50) % main.length; from = 90; for (let i = 0; i < lead.n; i++) { const p = main.project(lead.x[i], lead.z[i]); if (Math.abs(p.d) < 34) lead.y[i] = p.y + (lead.y[i] - p.y) * smooth(12, 34, Math.abs(p.d)); } const [a, b] = m.real.leadBridge; bridges.push({ a, b, gold: false, on: lead }); }
   for (const cut of cuts) for (let i = 0; i < cut.n; i++) { const p = main.project(cut.x[i], cut.z[i]); cut.y[i] = p.y + (cut.y[i] - p.y) * smooth(12, 34, Math.abs(p.d)); }   // độ cao khớp đường chính ở hai đầu
   forks = cuts.map((c, i) => { const q = c.at(60); return { s: main.project(c.x[0], c.z[0]).s, e: main.project(c.x[c.n - 1], c.z[c.n - 1]).s, side: Math.sign(main.project(q.x, q.z).d) || 1, name: m.cutNames[i], wide: m.wide.includes(i) }; });
   ramps = m.ramps.map(([k, x, z, d, w, len, h, spin]) => ({ path: paths[k], s0: paths[k].project(x, z).s, len, d, w, h, spin: spin as -1 | 0 | 1 }));
+  if (m.real) autoItems();
   // thảm tăng tốc: đặt ở đoạn thẳng, xen kẽ trái, giữa, phải, tránh dốc và ngã ba
   pads = []; for (let s = START + 130, k = 0; s < START + main.length - 60; s += 10) {
     const w = s % main.length, dist = (a: number) => ((w - a + main.length * 1.5) % main.length) - main.length / 2; let ok = true; for (let e = -10; e <= 50; e += 10) if (Math.abs(main.at(s + e).curv) > .0075) ok = false;
     if (!ok || ramps.some(r => r.path === main && dist(r.s0) > -60 && dist(r.s0) < r.len + 45) || forks.some(f => Math.abs(dist(f.s) - 20) < 75 || Math.abs(dist(f.e)) < 60)) continue; pads.push({ path: main, s0: w, len: 11, d: [-.48, .48, 0][k++ % 3] * main.at(s).hw, w: 3.6 }); s += 250;
   }
   cuts.forEach((c, i) => { if (forks[i].wide) for (const s of [c.length * .3, c.length * .8]) if (!ramps.some(r => r.path === c && s > r.s0 - 40 && s < r.s0 + r.len + 50)) pads.push({ path: c, s0: s, len: 11, d: 0, w: 3.6 }); });
-  bottles = m.bottles.map(([i, x, z, d]) => { const path = paths[i], p = path.at(path.project(x, z).s, d); return { x: p.x, y: p.y + 1, z: p.z }; });
+  if (lead) for (const s of [420, 1500, 2300, 3100, 4100]) pads.push({ path: lead, s0: s, len: 11, d: s % 3 ? 3.4 : -3.4, w: 3.6 });
+  bottles = m.real ? autoBottles() : m.bottles.map(([i, x, z, d]) => { const path = paths[i], p = path.at(path.project(x, z).s, d); return { x: p.x, y: p.y + 1, z: p.z }; });
 }
+/** Màn đường thật: tự tìm đoạn thẳng để đặt dốc nhảy, cách đều nhau, luân phiên bên trái phải. */
+function autoItems() {
+  let k = 0; const flat = (p: Path, s: number) => { for (let e = -30; e <= 120; e += 10) if (Math.abs(p.at(s + e).curv) > .0045) return false; return true; };
+  for (let s = START + 420; s < START + main.length - 200; s += 20) { const w = s % main.length; if (!flat(main, w) || tunnels.some(t => w > t.a - 160 && w < t.b + 60) || w > main.length - 60 || w < 5 || lead && Math.abs(w - join) < 200) continue; const mid = k % 5 === 4 && main.at(w).hw > 7; ramps.push({ path: main, s0: w, len: mid ? 22 : 20, d: mid ? 0 : k % 2 ? 4 : -4, w: mid ? 6.4 : 5.4, h: mid ? 3.4 : 2.8, spin: ([0, 1, 0, -1, 1] as const)[k % 5] }); k++; s += 640; }
+  if (lead) for (const s of [820, 1900, 3500]) if (flat(lead, s)) ramps.push({ path: lead, s0: s, len: 20, d: s % 3 ? 3.4 : -3.4, w: 5, h: 2.8, spin: s === 1900 ? 1 : 0 });
+}
+function autoBottles() {
+  const o: typeof bottles = []; let k = 0; const row = (p: Path, a: number, b: number) => { for (let s = a; s < b; s += 330, k++) { const q = p.at(s, [-4, 3, 0, 4, -3][k % 5]); if (ramps.some(r => r.path === p && s > r.s0 - 12 && s < r.s0 + r.len + 40)) continue; o.push({ x: q.x, y: q.y + 1, z: q.z }); } };
+  row(main, START + 260, START + main.length - 100); if (lead) row(lead, 260, lead.length - 120); return o;
+}
+/** Tên đường đang chạy; rỗng ở các màn cũ. */
+export const streetAt = (p: Path, s: number) => { if (p === lead) return s < bridges[bridges.length - 1].b ? 'Cầu Cần Thơ' : s < p.length - 420 ? 'Đường 2 tháng 9' : 'Quang Trung'; if (p !== main || !streetsAt.length) return ''; s = ((s % main.length) + main.length) % main.length; let n = streetsAt[streetsAt.length - 1][1]; for (const [a, t] of streetsAt) if (s >= a) n = t; return n; };
+export const zoneOn = (p: Path, s: number): Zone => p === main ? zoneAt(s) : p === lead ? (s < bridges[bridges.length - 1].b ? 'cầu' : 'vườn dừa') : 'rừng';
 export const zoneAt = (s: number): Zone => { s = ((s % main.length) + main.length) % main.length; let z = marks[marks.length - 1][1]; for (const [a, n] of marks) if (s >= a) z = n; return z; };
 export const zone = (n: Zone): [number, number] => { const i = marks.findIndex(m => m[1] === n); return i < 0 ? [0, 0] : [marks[i][0], marks[i + 1]?.[0] ?? main.length]; };
 export const inTunnel = (s: number) => tunnels.some(t => s > t.a && s < t.b);
-export const onBridge = (s: number) => bridges.find(t => s > t.a && s < t.b);
+export const onBridge = (s: number, p: Path = main) => bridges.find(t => s > t.a && s < t.b && (t.on ?? main) === p);
 /** Cầu Rồng là mô hình Blender riêng, có lan can riêng. */
 export const BRIDGE = { z0: 200, z1: -240, y: 8 };
-export const overBridge = (x: number, z: number) => map.id === 'dn' && Math.abs(x) < 14 && z < BRIDGE.z0 + 5 && z > BRIDGE.z1 - 5;
-export const others = (p: Path) => p === main ? cuts : [main];
+export const overBridge = (x: number, z: number) => (map.base ?? map.id) === 'dn' && Math.abs(x) < 14 && z < BRIDGE.z0 + 5 && z > BRIDGE.z1 - 5;
+export const others = (p: Path) => p === main ? lead ? [...cuts, lead] : cuts : [main];
 
 /** Độ cao phần dốc tại (s,d), 0 nếu không có dốc. */
 export function rampHeight(path: Path, s: number, d: number): { h: number; ramp: Ramp | null } {

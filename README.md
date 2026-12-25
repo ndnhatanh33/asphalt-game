@@ -17,6 +17,12 @@ npm run build    # xuất ra dist/
 - `src/main.ts`: vòng lặp, camera, điều khiển, menu, garage. `src/post.ts` hậu kỳ, `src/fx.ts` hiệu ứng, `src/audio.ts` âm thanh.
 - `tools/blender/`, `tools/art/`, `tools/sound/`: script tạo xe, cây, mặt tiền nhà, bầu trời, âm thanh. Nguồn và giấy phép: `CREDITS.md`.
 
+## Đường thật và mẫu xe
+- `src/geo.ts` (tự sinh, đừng sửa tay) + `src/real.ts`: 5 tuyến dựng theo OpenStreetMap: Đà Nẵng, TP. Hồ Chí Minh, Cần Thơ, Đà Lạt, đèo Hải Vân. Cần Thơ có đoạn dẫn `lead` qua cầu Cần Thơ, chạy một lần rồi nhập vào vòng kín.
+- Thật: tuyến đường, tên đường, sông hồ, mặt bằng nhà có trên bản đồ, độ cao. Không thật: mặt tiền nhà, nhà chèn vào chỗ bản đồ thiếu, và đoạn nối về của đèo Hải Vân (trong game ghi "Đoạn nối tự dựng").
+- Sinh lại: trong `tools/geo` chạy `get.py`, `route.py`, `build.py <dn|hv|hcm|ct|dl>`, `ts.py` (cần pyarrow, shapely, numpy, scipy, pillow).
+- `src/cars.ts`: 5 mẫu xe dựng bằng công thức, mẫu 0 là `car.glb`. Mẫu xe chỉ khác hình dáng, không khác sức mạnh.
+
 ## FPS
 Game vẽ theo mọi nhịp màn hình, không giới hạn. Trước khi đua, game đo số ms thật của một khung hình rồi chọn bậc đồ họa dưới 13 ms, chỉ hạ khi nhanh hơn ít nhất 12%. Trong lúc đua, dưới 57 FPS thì hạ dần tới bậc nhẹ nhất; hạ hết cỡ mà không nhanh hơn thì mới kết luận máy hoặc trình duyệt khóa nhịp và trả lại bậc cũ. Cài đặt > Đo máy: in GPU, nhịp màn hình, FPS và ms từng bậc để gửi kèm khi báo lỗi.
 

@@ -1,5 +1,5 @@
 // Đối thủ và luật đua: máy lái dùng đúng vật lý của người chơi, va chạm xe với xe, xếp hạng, về đích. Toán thuần.
-import { main, forks, ramps, clamp, wrapAngle } from './track.ts';
+import { main, forks, ramps, lead, clamp, wrapAngle } from './track.ts';
 import { Car, steerFor, type Input } from './car.ts';
 import type { Street } from './street.ts';
 
@@ -28,14 +28,14 @@ export class Race {
   private drive(r: Rival, dt: number): Input {
     const c = r.car, v = c.v, L = main.length; r.think -= dt;
     if (r.think <= 0) {                                        // đổi làn: lên dốc, tránh xe
-      r.think = this.rnd(.25, .5); const hw = main.at(c.p.s).hw - 2; let to = Math.sin(c.prog / 170 + r.brave * 9) * 3.4;
+      r.think = this.rnd(.25, .5); const hw = (c.path === lead ? lead! : main).at(c.p.s).hw - 2; let to = Math.sin(c.prog / 170 + r.brave * 9) * 3.4;
       const rp = ramps.find(q => q.path === c.path && q.s0 - c.p.s > 5 && q.s0 - c.p.s < 110); if (rp) to = r.brave > .5 ? rp.d : rp.d > 0 ? rp.d - rp.w / 2 - 2.2 : rp.d + rp.w / 2 + 2.2;
       const block = (s: number, d: number, w: number, far: number) => { const g = ((s - c.p.s + L * 1.5) % L) - L / 2; if (g > 0 && g < far && Math.abs(d - to) < w) to = d > 0 ? d - w : d + w; };
-      for (const o of this.street?.vehs ?? []) if (!o.fly) block(o.s, o.d, 3.6, 75); for (const o of [this.me, ...this.rivals.map(q => q.car)]) if (o !== c && o.path === c.path && o.v < v + 2) block(o.p.s, o.p.d, 2.7, 26);
+      if (c.path === main) for (const o of this.street?.vehs ?? []) if (!o.fly) block(o.s, o.d, 3.6, 75); for (const o of [this.me, ...this.rivals.map(q => q.car)]) if (o !== c && o.path === c.path && o.v < v + 2) block(o.p.s, o.p.d, 2.7, 26);
       r.wish = clamp(to, -hw, hw);
     }
     // ngã ba: mỗi lần tới tự chọn nhánh
-    let into = false; if (c.path === main) { const k = forks.findIndex(f => c.p.s > f.s - 150 && c.p.s < f.s + 70); if (k !== r.seen) { r.seen = k; r.fork = k >= 0 && this.rnd() < (forks[k].wide ? .5 : .3) ? k : -1; } if (r.fork >= 0) { const f = forks[r.fork]; r.wish = f.side * (c.p.s < f.s - 5 ? main.at(c.p.s).hw - 2.6 : 30); into = true; } } else { r.wish = clamp(r.wish, -3, 3); r.seen = r.fork = -1; }
+    let into = false; if (c.path === main) { const k = forks.findIndex(f => c.p.s > f.s - 150 && c.p.s < f.s + 70); if (k !== r.seen) { r.seen = k; r.fork = k >= 0 && this.rnd() < (forks[k].wide ? .5 : .3) ? k : -1; } if (r.fork >= 0) { const f = forks[r.fork]; r.wish = f.side * (c.p.s < f.s - 5 ? main.at(c.p.s).hw - 2.6 : 30); into = true; } } else if (c.path === lead) r.seen = r.fork = -1; else { r.wish = clamp(r.wish, -3, 3); r.seen = r.fork = -1; }
     const a = c.path.at(c.p.s + v * .55), b = c.path.at(c.p.s + v * .25), ta = Math.atan2(b.tx, -b.tz), e = r.wish - c.p.d, need = b.curv * v + wrapAngle(ta + clamp(e * .055, into ? -.42 : -.2, into ? .42 : .2) - c.course) * 2.4, cap = 58 / Math.max(18, v), sharp = Math.max(Math.abs(b.curv), Math.abs(a.curv));
     r.tap -= dt; let nitro = false; if (!c.boost && c.nitro > .55 && sharp < .005 && r.tap <= 0) { nitro = true; r.tap = this.rnd(.5, .9); } else if (c.boost === 1 && r.tap <= 0 && r.tap > -.1) nitro = true;
     return { steer: steerFor(c, need), brake: v > 34 && Math.abs(b.curv) * v > cap * .92, nitro };

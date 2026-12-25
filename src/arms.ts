@@ -1,5 +1,5 @@
 // Chế độ vũ khí: hộp vật phẩm, súng máy, tên lửa dẫn đường, hỏa tiễn, bom nước, vỏ chuối, nam châm, đĩa bay, khiên, nitro. Toán thuần, chạy test được.
-import { main, cuts, forks, paths, ramps, inTunnel, clamp, wrapAngle, type Path } from './track.ts';
+import { main, cuts, forks, paths, ramps, inTunnel, lead, START, clamp, wrapAngle, type Path } from './track.ts';
 import type { Car } from './car.ts';
 import type { Race } from './race.ts';
 
@@ -16,7 +16,7 @@ const GAP = 235, BACK = 4, V_MISSILE = 118, V_ROCKET = 135, ROLL = .75, GUN_T = 
 
 interface Hold { items: Item[]; wait: number; gun: number; tick: number; /** vòng quay chọn vật phẩm, giây còn lại */ roll: number; mag: number; pull: Car | null }
 /** Khoảng cách dọc đường từ a tới b (dương: b ở phía trước), tính theo vòng khép kín. */
-const ahead = (a: Car, b: Car) => { const L = main.length, w = (c: Car) => { if (c.path === main) return c.p.s; const f = forks[cuts.indexOf(c.path)]; return f.s + ((f.e - f.s + L) % L) * c.p.s / c.path.length; }; return ((w(b) - w(a) + L * 1.5) % L) - L / 2; };
+const ahead = (a: Car, b: Car) => { const L = main.length, w = (c: Car) => { if (c.path === main) return c.p.s; if (c.path === lead) return (START + c.prog + L) % L; const f = forks[cuts.indexOf(c.path)]; return f.s + ((f.e - f.s + L) % L) * c.p.s / c.path.length; }; return ((w(b) - w(a) + L * 1.5) % L) - L / 2; };
 
 export class Arms {
   boxes: Box[] = []; shots: Shot[] = []; mines: Mine[] = []; bombs: Bomb[] = []; fx: Fx[] = []; private hold = new Map<Car, Hold>(); private race: Race;
@@ -24,7 +24,7 @@ export class Arms {
   constructor(race: Race) {
     this.race = race; for (const c of this.cars) this.hold.set(c, { items: [], wait: 2, gun: 0, tick: 0, roll: 0, mag: 0, pull: null });
     const row = (p: Path, s: number) => { if (ramps.some(r => r.path === p && s > r.s0 - 25 && s < r.s0 + r.len + 45)) s += 80; const q = p.at(s), w = q.hw - 2.2, n = q.hw > 8 ? 4 : 3; for (let i = 0; i < n; i++) { const e = p.at(s, -w + 2 * w * i / (n - 1)); this.boxes.push({ x: e.x, y: e.y + 1, z: e.z, off: 0 }); } };
-    for (let s = 200; s < main.length - 60; s += GAP) row(main, inTunnel(s) ? s + 30 : s); for (const c of cuts) row(c, c.length * .55);
+    for (let s = 200; s < main.length - 60; s += GAP) row(main, inTunnel(s) ? s + 30 : s); for (const c of cuts) row(c, c.length * .55); if (lead) for (let s = 330; s < lead.length - 120; s += GAP) row(lead, s);
   }
   get cars() { return [this.race.me, ...this.race.rivals.map(r => r.car)]; }
   items(c: Car) { return this.hold.get(c)?.items ?? []; }
@@ -92,7 +92,7 @@ export class Arms {
         const e = q.path.at(q.s + 14, q.aim && q.aim.path === q.path ? clamp(q.aim.p.d, -q.path.halfWidth(0), q.path.halfWidth(0)) : q.d * .9), [tx, tz] = near ? [q.aim!.x, q.aim!.z] : [e.x, e.z]; q.h += clamp(wrapAngle(Math.atan2(tx - q.x, -(tz - q.z)) - q.h), -7 * dt, 7 * dt);
       }
       q.x += Math.sin(q.h) * q.v * dt; q.z -= Math.cos(q.h) * q.v * dt; let p = q.path.project(q.x, q.z, q.path.idx(Math.round(q.s / q.path.ds)));
-      if (q.path !== main && p.s > q.path.length - 3) { q.path = main; p = main.project(q.x, q.z); } else if (q.path === main && q.aim && q.aim.path !== main) { const f = forks[cuts.indexOf(q.aim.path)]; if (p.s > f.s && p.s < f.s + 30) { q.path = q.aim.path; p = q.path.project(q.x, q.z); } }
+      if (q.path !== main && p.s > q.path.length - 3) { q.path = main; p = main.project(q.x, q.z); } else if (q.path === main && q.aim && q.aim.path !== main && q.aim.path !== lead) { const f = forks[cuts.indexOf(q.aim.path)]; if (p.s > f.s && p.s < f.s + 30) { q.path = q.aim.path; p = q.path.project(q.x, q.z); } }
       q.s = p.s; q.d = p.d; q.y += (p.y + .9 - q.y) * Math.min(1, dt * 9);
       for (const c of C) if (c !== q.own && c !== q.miss && c.wreck <= 0 && c.inv <= 0 && Math.abs(c.y - q.y) < 3.4 && Math.hypot(c.x - q.x, c.z - q.z) < 2.9) { this.boom(q.x, q.y, q.z, q.k === 'rocket' ? 5.5 : 4, q.k === 'rocket' ? .3 : .36, q.own, q.own); return false; }
       for (const v of this.race.street?.vehs ?? []) if (!v.fly && q.k === 'rocket' && Math.hypot(v.x - q.x, v.z - q.z) < 2.8) { this.boom(q.x, q.y, q.z, 5.5, .4, q.own, q.own); return false; }
