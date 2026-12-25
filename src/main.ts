@@ -11,7 +11,7 @@ import { Arms, ITEM, ITEMS, type Item } from './arms.ts';
 import { armsView } from './armsview.ts';
 import { p2pRoom } from './p2p.ts';
 import { Net, PACE, type Cfg, type NetEv, type RoomLike, type Saved } from './net.ts';
-import { Car, STOCK, PERFECT, steerFor, type Ev } from './car.ts';
+import { Car, STOCK, PERFECT, pilot, wantDrift, type Ev } from './car.ts';
 import { CARMAT, load, loadMap, buildWorld, streetView, rivalView, merged, release, drop, refill, makeEnv, cull } from './world.ts';
 
 import { drawn } from './tex.ts';
@@ -103,7 +103,7 @@ async function boot() {
   /* ---------- Lưu trữ ---------- */
   const UP = [['Tốc độ tối đa', 'top'], ['Gia tốc', 'acc'], ['Độ bám khi vào cua', 'grip'], ['Bình nitro', 'tank']] as const, MAXUP = 5, price = (l: number) => [300, 500, 800, 1200, 1800][l];
   const save: { coins: number; up: number[]; best: Record<string, number>; rank: Record<string, number>; map: MapId; mood: MoodId; mode: number; level: number; laps: number; bots: number; nbots: number } = { coins: 300, up: [0, 0, 0, 0], best: {}, rank: {}, map: 'rdn', mood: 'dusk', mode: 0, level: 1, laps: 1, bots: 5, nbots: 3 };
-  try { Object.assign(save, JSON.parse(store.get('vn-save') ?? '{}')); } catch { /* dữ liệu hỏng thì dùng mặc định */ } if (!Object.hasOwn(MAPS, save.map)) save.map = 'rdn'; if (!(save.mood in MOOD_NAMES)) save.mood = 'dusk'; save.bots = clamp(Math.round(+save.bots) || 5, 1, 5); save.nbots = clamp(Math.round(+save.nbots) || 0, 0, 4);
+  try { Object.assign(save, JSON.parse(store.get('vn-save') ?? '{}')); } catch { /* dữ liệu hỏng thì dùng mặc định */ } if (!Object.hasOwn(MAPS, save.map)) save.map = 'rdn'; if (!(save.mood in MOOD_NAMES)) save.mood = 'dusk'; if (store.get('vn-duong') !== '2') { for (const k of ['dn', 'hv', 'hcm', 'ct', 'dl', 'rct'] as MapId[]) delete save.best[k]; store.set('vn-duong', '2'); store.set('vn-save', JSON.stringify(save)); } save.bots = clamp(Math.round(+save.bots) || 5, 1, 5); save.nbots = clamp(Math.round(+save.nbots) || 0, 0, 4);
   /** Cài đặt của trận đang chạy: chơi một mình thì chính là save, chơi mạng thì do chủ phòng gửi. */
   let cur: { map: MapId; mood: MoodId; mode: number; level: number; laps: number; bots: number } = save;
   let net: Net | null = null, sim = 0, cd = 9; const online = () => !!net && net.live && race?.net === net;
@@ -296,7 +296,7 @@ async function boot() {
   let boardT = 0, garage = false, combo = 0, comboT = 0, ts = 1, slow = 0, kick = 0, dist_ = 0, blurV = 0, side = 0, last = 0, snap = true, cy = 0, fov = 66, shake = 0, squash = 0, roll = 0, tm = 0, camY = 0; const sunV = new T.Vector3(); let stats = { calls: 0, triangles: 0 }; const cp = new T.Vector3(), look = new T.Vector3();
   const boom = (c: Car, k: number) => { for (let i = 0; i < k; i++) { emit(c.x, c.y + .6, c.z, [c.p.tx * c.v * .6 + (Math.random() - .5) * 13, Math.random() * 7, c.p.tz * c.v * .6 + (Math.random() - .5) * 13], ['#ffb040', '#ffd98a', '#8a8f98'][i % 3], .22, .7, 15, 0, 1); if (i % 4 === 0 && k > 5) emit(c.x, c.y + .7, c.z, [c.p.tx * c.v * .5 + (Math.random() - .5) * 5, 2, c.p.tz * c.v * .5 + (Math.random() - .5) * 5], '#3a3634', 1.5, 1.2, 0, 5, .5); } };
   /** Tự lái theo giữa đường khi đang mất hình, để cuộc đua (và người chơi kia) không phải chờ. */
-  const auto = () => { const b = car.path.at(car.p.s + 8 + car.v * .35), r = Math.atan2(b.tx, -b.tz) + clamp(-car.p.d * .05, -.3, .3) - car.course; return { steer: steerFor(car, b.curv * car.v + Math.atan2(Math.sin(r), Math.cos(r)) * 2.4), brake: car.v > 30 && Math.abs(b.curv) * car.v > 40 / car.v, nitro: false }; };
+  const auto = () => ({ steer: pilot(car, 0, .3), brake: wantDrift(car), nitro: false });
   function draw(dt: number) {
     tm += dt; const real = dt;
     // quay chậm rất ngắn khi vừa rời dốc (chơi mạng sẽ tắt phần này)
@@ -316,6 +316,7 @@ async function boot() {
       if (e === 'jump' || e === 'roll') { slow = e === 'roll' ? .55 : .28; side = e === 'roll' ? (Math.sign(car.rolls) || 1) : 0; }
       if (e === 'nitro') { kick = .5; post.u.flash.value.setRGB(.25, .12, .03); } if (e === 'perfect') { kick = .8; ringT = 1; ringC.setRGB(.6, 2.4, 6); post.u.flash.value.setRGB(.05, .16, .4); } if (e === 'shock') { kick = 1.3; shake = .9; ringT = 1; ringC.setRGB(3.2, 1.2, 7); post.u.wob.value = 1; post.u.flash.value.setRGB(.3, .12, .6); }
       if (e === 'pad') { kick = Math.max(kick, .55); buzz(20); post.u.flash.value.setRGB(.03, .16, .24); } if (e === 'trap' || e === 'slip' || e === 'ufo') { shake = Math.max(shake, .6); buzz(90); } if (e === 'trap') for (let i = 0; i < 24; i++) emit(car.x, car.y + .6, car.z, [(Math.random() - .5) * 12, Math.random() * 8, (Math.random() - .5) * 12], '#9fe4ff', .3, .7, 15, 0, .9);
+      if (e === 'exit') { kick = Math.max(kick, .3 + .3 * car.kick); buzz(15); for (let i = 0; i < 16; i++) emit(car.x - car.p.tx * 1.5 - car.p.tz * (i % 2 ? .85 : -.85), car.y + .2, car.z - car.p.tz * 1.5 + car.p.tx * (i % 2 ? .85 : -.85), [car.p.tx * car.v * .5 + (Math.random() - .5) * 6, .5 + Math.random() * 3, car.p.tz * car.v * .5 + (Math.random() - .5) * 6], '#5fc8ff', .2, .45, 10, 0, 1); }   // thoát cua: tia xanh ở bánh sau
       if (e === 'bottle') post.u.flash.value.setRGB(.02, .12, .22);
       if (e === 'wall') { shake = .7; const sd = Math.sign(car.p.d); for (let i = 0; i < 18; i++) emit(car.x - car.p.tz * sd, car.y + .4 + Math.random() * .4, car.z + car.p.tx * sd, [car.p.tx * car.v * .7 + (Math.random() - .5) * 9, Math.random() * 6, car.p.tz * car.v * .7 + (Math.random() - .5) * 9], '#ffc04a', .16, .5, 14, 0, 1); }
       if (e === 'lap') { if (!Number.isFinite(car.last)) continue; const b = save.best[cur.map], rec = !b || car.last < b; if (rec) { save.best[cur.map] = +car.last.toFixed(2); keep(); } if (!race.done) popup(`Vòng ${car.lap - 1}: ${fmt(car.last)}` + (rec && b ? ', kỷ lục mới!' : '')); }

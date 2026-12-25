@@ -3,9 +3,11 @@ import { main, others, ramps, pads, rampHeight, bottles, clamp, wrapAngle, START
 
 export interface Input { steer: number; brake: boolean; nitro: boolean }
 export type Boost = 0 | 1 | 2 | 3 | 4;   // 0 không, 1 vàng, 2 cam, 3 hoàn hảo, 4 sốc
-export type Ev = 'jump' | 'roll' | 'land' | 'spin' | 'wall' | 'perfect' | 'shock' | 'bottle' | 'lap' | 'cut' | 'nitro' | 'smash' | 'takedown' | 'crash' | 'near' | 'bump' | 'wreck' | 'respawn' | 'blast' | 'block' | 'pad' | 'trap' | 'slip' | 'ufo' | 'hop' | 'touch';
+export type Ev = 'jump' | 'roll' | 'land' | 'spin' | 'wall' | 'perfect' | 'shock' | 'bottle' | 'lap' | 'cut' | 'nitro' | 'smash' | 'takedown' | 'crash' | 'near' | 'bump' | 'wreck' | 'respawn' | 'blast' | 'block' | 'pad' | 'trap' | 'slip' | 'ufo' | 'hop' | 'touch' | 'flick' | 'exit';
 export const VMAX = 68, G = 21.5;
 const BOOST_V = [0, 17, 23, 30, 46], BOOST_USE = [0, .15, .21, .24, .42];
+/** Lực bám ngang (m/s²) khi drift: tốc độ qua cua hợp lý là căn(DGRIP * bán kính). */
+export const DGRIP = 98;
 export const PERFECT: [number, number] = [.45, .8];
 /** Nâng cấp trong garage, cộng thẳng vào thông số gốc. */
 export interface Stats { top: number; acc: number; grip: number; tank: number }
@@ -21,6 +23,7 @@ export class Car {
   /** nghiêng theo mặt dốc xoắn */ bank = 0; /** thảm tăng tốc, giây còn lại */ pad = 0; /** bị nhốt trong bong bóng, giây */ bub = 0; /** trượt vỏ chuối, giây */ skid = 0; /** bị UFO hút, giây */ ufo = 0; /** nam châm kéo: cộng thêm tốc độ tối đa */ pull = 0; /** nhấc xe lên khi nằm trong bong bóng (chỉ để vẽ) */ hover = 0; private wig = 0;
   /** thân xe trên hệ thống treo: chúi/ngóc, nghiêng, nhún */ bp = 0; br = 0; bh = 0; private bpv = 0; private brv = 0; private bhv = 0;
   /** quãng đường đã đua tính từ vạch xuất phát */ prog = 0; pace = 1; /** xe do máy khác tính (chơi mạng): va chạm và vũ khí ở máy này không làm hỏng nó */ ghost = false; stats: Stats = { ...STOCK };
+  /** giây drift trong cua đã tích, thoát cua thì đổi thành cú vọt */ charge = 0; /** giây vọt còn lại */ kick = 0; private anti = 0;
   taken = bottles.map(() => 0); events: Ev[] = [];
   private pB = false; private pN = false; private tapB = -9; private tapN = -9; private vs = 0; private ms = 0;
 
@@ -28,7 +31,7 @@ export class Car {
   /** Đặt xe ở vạch xuất phát. back: lùi sau vạch bao nhiêu mét, d: làn. */
   reset(back = 20, d = 2.4) {
     const a = main.at(START - back, d); this.path = main; this.p = main.project(a.x, a.z); this.ms = this.p.s;
-    Object.assign(this, { x: a.x, y: a.y, z: a.z, v: 0, vy: 0, course: Math.atan2(a.tx, -a.tz), slip: 0, steer: 0, ground: true, air: 0, roll: 0, rolls: 0, spin: 0, drift: 0, nitro: .5, boost: 0, lapT: 0, lap: 1, time: 0, hit: 0, dmg: 0, wreck: 0, inv: 0, tumble: 0, jolt: 0, yaw: 0, yv: 0, over: 0, shield: 0, bank: 0, pad: 0, bub: 0, skid: 0, ufo: 0, pull: 0, hover: 0, bp: 0, br: 0, bh: 0, bpv: 0, brv: 0, bhv: 0, prog: -back, pitch: 0, best: 0, last: 0 });
+    Object.assign(this, { x: a.x, y: a.y, z: a.z, v: 0, vy: 0, course: Math.atan2(a.tx, -a.tz), slip: 0, steer: 0, ground: true, air: 0, roll: 0, rolls: 0, spin: 0, drift: 0, nitro: .5, boost: 0, lapT: 0, lap: 1, time: 0, hit: 0, dmg: 0, wreck: 0, inv: 0, tumble: 0, jolt: 0, yaw: 0, yv: 0, over: 0, shield: 0, charge: 0, kick: 0, anti: 0, bank: 0, pad: 0, bub: 0, skid: 0, ufo: 0, pull: 0, hover: 0, bp: 0, br: 0, bh: 0, bpv: 0, brv: 0, bhv: 0, prog: -back, pitch: 0, best: 0, last: 0 });
     this.taken = bottles.map(() => 0); this.events.length = 0;
   }
   get heading() { return this.course + this.slip + this.tumble + this.yaw + (this.spin > 0 ? this.spinDir * Math.PI * 2 * ease(1 - this.spin) : 0); }
@@ -65,7 +68,7 @@ export class Car {
     if (this.wreck > 0) {
       this.wreck -= dt; this.tumble += this.spinDir * dt * clamp(this.v * .16, 0, 9); this.v *= Math.exp(-dt * 1.5); inp = { steer: 0, brake: false, nitro: false };
       if (this.wreck <= 0) { const a = this.path.at(this.p.s, 0); Object.assign(this, { wreck: 0, tumble: 0, dmg: 0, inv: 2.2, v: 26, yaw: 0, yv: 0, x: a.x, z: a.z, course: Math.atan2(a.tx, -a.tz), slip: 0 }); this.p = this.path.project(a.x, a.z, this.p.i); if (this.ground) this.y = this.surface(this.p).h; this.events.push('respawn'); }
-    } else this.dmg = Math.max(0, this.dmg - dt * .02);
+    } else this.dmg = Math.max(0, this.dmg - dt * .03);
     // hiệu ứng vũ khí
     this.pad = Math.max(0, this.pad - dt); this.ufo = Math.max(0, this.ufo - dt); if (this.ufo > 0) inp = { ...inp, nitro: false };
     if (this.bub > 0) { const g = Math.abs(inp.steer) > .35 ? Math.sign(inp.steer) : 0; if (g && g !== this.wig) { if (this.wig) this.bub -= .3; this.wig = g; } this.bub -= dt; this.v = Math.max(5, this.v * Math.exp(-dt * 3.2)); inp = { steer: 0, brake: false, nitro: false }; if (this.bub <= 0) { this.bub = this.wig = 0; this.inv = 1.2; } }
@@ -73,24 +76,33 @@ export class Car {
     this.hover += ((this.bub > 0 ? 1.15 + Math.sin(this.time * 5) * .12 : 0) - this.hover) * Math.min(1, dt * (this.bub > 0 ? 6 : 11));
     const tap = inp.brake && !this.pB, tapN = inp.nitro && !this.pN; this.pB = inp.brake; this.pN = inp.nitro;
     this.steer += clamp(inp.steer - this.steer, -dt * 9, dt * 9);
-    // xoay 360: chạm đúp phanh
-    if (tap) { if (this.time - this.tapB < .32 && this.spin <= 0 && this.v > 20) { this.spin = 1; this.spinDir = (inp.steer || Math.sign(this.p.curv) || 1) > 0 ? 1 : -1; this.events.push('spin'); this.tapB = -9; } else this.tapB = this.time; }
+    // xoay 360: chạm đúp phanh, chỉ ở đoạn thẳng để nhấp drift trong cua không bị xoay nhầm
+    if (tap) { if (this.time - this.tapB < .32 && this.spin <= 0 && this.v > 20 && Math.max(Math.abs(this.p.curv), Math.abs(this.path.at(this.p.s + this.v * .4).curv)) < .012) { this.spin = 1; this.spinDir = (inp.steer || Math.sign(this.p.curv) || 1) > 0 ? 1 : -1; this.events.push('spin'); this.tapB = -9; } else this.tapB = this.time; }
     if (this.spin > 0) this.spin = Math.max(0, this.spin - dt / .85);
     this.updateNitro(dt, tapN);
 
     const c = this.p.curv, tang = Math.atan2(this.p.tx, -this.p.tz);
     // drift: theo hướng đang bẻ lái; không bẻ thì theo khúc cua phía trước
     const ahead = this.path.at(this.p.s + this.v * .4).curv, bend = Math.abs(ahead) > Math.abs(c) ? ahead : c;
-    const turnDir = Math.abs(inp.steer) > .12 ? Math.sign(inp.steer) : Math.abs(bend) > .006 ? Math.sign(bend) : 0;
-    if (this.ground && inp.brake && this.v > 26 && this.spin <= 0) { if (!this.drift && turnDir) this.drift = turnDir; } else this.drift = 0;
+    // đang trả lái mà bấm drift ngay trước cua thì vẫn vào đúng phía cua, không khóa ngược
+    const sg = Math.abs(inp.steer) > .12 ? Math.sign(inp.steer) : 0, turnDir = Math.abs(bend) > .012 && sg !== Math.sign(ahead) && sg !== Math.sign(c) ? Math.sign(bend) : sg || (Math.abs(bend) > .006 ? Math.sign(bend) : 0);
+    if (this.ground && inp.brake && this.v > (this.drift ? 20 : 26) && this.spin <= 0) {
+      if (!this.drift) { if (turnDir) { this.drift = turnDir; this.anti = 0; } }
+      else {   // cua chữ S: giữ drift, bẻ hẳn sang bên kia thì xe lật đuôi sang bên đó
+        this.anti = this.steer * this.drift < -.55 && c * this.drift < .02 ? this.anti + dt : 0; if (this.anti > (ahead * this.drift < -.008 ? .1 : .45)) { this.drift = -this.drift; this.anti = 0; this.events.push('flick'); }
+        if (Math.abs(c) > .011 && c * this.drift > 0) this.charge = Math.min(2, this.charge + dt);
+      }
+    } else { if (this.drift && this.charge > .45 && this.ground && !this.wreck) { this.kick = .45 + .4 * this.charge; this.nitro += .05 * this.charge; this.events.push('exit'); } this.drift = 0; this.charge = 0; }
+    this.kick = Math.max(0, this.kick - dt);
     const sl = this.drift ? this.drift * (.42 + .2 * this.steer * this.drift) : this.steer * .08 * (this.ground ? 1 : .5);
     this.slip += (sl - this.slip) * Math.min(1, dt * (this.drift ? 5 : 4));
     // tốc độ
-    let vmax = (VMAX + this.stats.top) * this.pace * (1 - .1 * this.dmg) + BOOST_V[this.boost] - (this.onDirt && this.ground ? 5 : 0); if (this.drift) vmax -= 5; if (this.spin > 0 && this.ground) vmax -= 6;
+    let vmax = (VMAX + this.stats.top) * this.pace * (1 - .1 * this.dmg) + BOOST_V[this.boost] - (this.onDirt && this.ground ? 5 : 0); if (this.drift) vmax -= 5; else if (this.kick > 0) vmax += 9; if (this.spin > 0 && this.ground) vmax -= 6;
     if (this.pad > 0) vmax += 15; if (this.pull > 0) vmax += this.pull; if (this.ufo > 0) vmax *= .52;
     if (this.wreck > 0 || this.bub > 0 || this.skid > 0) { /* đang văng, trượt hay bị nhốt: chỉ mất tốc */ }
     else if (inp.brake && !this.drift && this.ground && this.spin <= 0 && this.time - this.tapB > .12) this.v = Math.max(12, this.v - 34 * dt);
-    else if (this.v < vmax) this.v = Math.min(vmax, this.v + (vmax - this.v + 6) * dt * (this.pad > 0 || this.pull > 0 ? 2.6 : this.boost ? 1.5 : .56 * this.stats.acc)); else this.v = Math.max(vmax, this.v - (this.ground ? this.ufo > 0 ? 38 : 11 : 3) * dt);
+    else if (this.v < vmax) this.v = Math.min(vmax, this.v + (vmax - this.v + 6) * dt * (this.pad > 0 || this.pull > 0 ? 2.6 : this.boost || this.kick > 0 ? 1.5 : .56 * this.stats.acc)); else this.v = Math.max(vmax, this.v - (this.ground ? this.ufo > 0 ? 38 : 11 : 3) * dt);
+    if (this.drift && !this.wreck) { const lim = Math.sqrt(DGRIP * this.stats.grip / Math.max(.004, Math.abs(bend))); if (this.v > lim) this.v = Math.max(lim, this.v - clamp((this.v / lim - 1) * 130, 6, 42) * dt); }   // thân xe quay ngang ghì tốc xuống mức cua cho phép
     if (this.ground && !this.wreck) this.v = Math.max(8, this.v - G * .5 * this.p.slope * Math.cos(this.course - tang) * dt);   // lên dốc ì hơn, xuống dốc trôi nhanh hơn
     // hướng chạy: tay lái quyết định tốc độ quay, có trợ lái một phần theo cua, giới hạn bởi độ bám.
     // Cua gắt mà chạy hết tốc thì không đủ bám: phải drift hoặc phanh.
@@ -178,7 +190,7 @@ export class Car {
       this.x += -q.tz * (sd * lim - q.d); this.z += q.tx * (sd * lim - q.d); q = this.path.project(this.x, this.z, q.i);
       if (imp > .5) {
         if (imp <= 3 || this.hit > 0) { this.course = tang - sd * Math.min(.06, imp * .005); this.v *= 1 - .55 * dt; } else {   // nảy ra: giữ phần vận tốc dọc tường (trừ ma sát), phần đâm thẳng chỉ còn 30%
-          const vt = this.v * Math.cos(rel) * (1 - clamp(imp * .013, .03, .4)), vn = imp * .3; this.v = Math.max(9, Math.hypot(vt, vn)); this.course = tang - sd * Math.atan2(vn, Math.max(6, vt)); this.yv -= sd * clamp(imp * .11, .3, 3.6); this.hit = .32; this.jolt = clamp(imp * .012, .06, .3) * sd; this.events.push('wall'); if (imp > 10 && this.ground) this.hurt((imp - 6) * .014);
+          const vt = this.v * Math.cos(rel) * (1 - clamp(imp * .013, .03, .4)), vn = imp * .3; this.v = Math.max(9, Math.hypot(vt, vn)); this.course = tang - sd * Math.atan2(vn, Math.max(6, vt)); this.yv -= sd * clamp(imp * .11, .3, 3.6); this.hit = .32; this.charge = 0; this.jolt = clamp(imp * .012, .06, .3) * sd; this.events.push('wall'); if (imp > 10 && this.ground) this.hurt((imp - 6) * .011);
         }
       } else this.course = tang + (rel * sd > 0 ? 0 : rel);
     }
@@ -187,5 +199,15 @@ export class Car {
 }
 const insideMain = (x: number, z: number) => { const m = main.project(x, z); return Math.abs(m.d) < main.halfWidth(m.i); };
 const ease = (t: number) => t * t * (3 - 2 * t);
+/** Có nên giữ drift lúc này không: nhìn trước theo tốc độ, vào sớm và nhả khi hết cua. Dùng cho máy lái. */
+export function wantDrift(c: Car, eye = .7) {
+  const v = c.v, k0 = Math.abs(c.p.curv), k1 = Math.abs(c.path.at(c.p.s + v * .4).curv), k2 = Math.abs(c.path.at(c.p.s + v * eye).curv), k = Math.max(k0, k1, k2) * v * v;
+  return v > 24 && (c.drift ? (k0 > .012 || k1 > .014) && k > 42 : (k0 > .012 || k1 > .012) && k > 66);
+}
+/** Tay lái cho máy: bám hướng đường ngay trước mũi xe và kéo về làn d. lim: góc chếch tối đa khi đổi làn. */
+export function pilot(c: Car, d: number, lim = .2) {
+  const b = c.path.at(c.p.s + c.v * .1), k = Math.abs(b.curv), hw = c.path.halfWidth(c.p.i) - 2.6; if (Math.abs(d) < 20) d = clamp(k > .012 ? Math.sign(b.curv) * hw * .35 + d * .3 : d, -hw, hw);
+  return steerFor(c, b.curv * c.v + wrapAngle(Math.atan2(b.tx, -b.tz) + clamp((d - c.p.d) * .055, -lim, lim) - c.course) * 4);
+}
 /** Tay lái cần bẻ để đạt tốc độ quay w (rad/s): dùng cho máy lái và bot test. */
 export const steerFor = (c: Car, w: number) => clamp(c.drift ? (w - c.p.curv * c.v * .8 - c.drift * .22) / .85 : (w - c.p.curv * c.v * .55) / .82, -1, 1);

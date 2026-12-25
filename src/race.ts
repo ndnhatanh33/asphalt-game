@@ -1,6 +1,6 @@
 // Đối thủ và luật đua: máy lái dùng đúng vật lý của người chơi, va chạm xe với xe, xếp hạng, về đích. Toán thuần.
-import { main, forks, ramps, clamp, wrapAngle } from './track.ts';
-import { Car, steerFor, type Input } from './car.ts';
+import { main, forks, ramps, clamp } from './track.ts';
+import { Car, pilot, wantDrift, type Input } from './car.ts';
 import type { Street } from './street.ts';
 
 /** Chơi mạng: hỏi xem xe nào do máy này tính. Xem net.ts. */
@@ -36,9 +36,9 @@ export class Race {
     }
     // ngã ba: mỗi lần tới tự chọn nhánh
     let into = false; if (c.path === main) { const k = forks.findIndex(f => c.p.s > f.s - 150 && c.p.s < f.s + 70); if (k !== r.seen) { r.seen = k; r.fork = k >= 0 && this.rnd() < (forks[k].wide ? .5 : .3) ? k : -1; } if (r.fork >= 0) { const f = forks[r.fork]; r.wish = f.side * (c.p.s < f.s - 5 ? main.at(c.p.s).hw - 2.6 : 30); into = true; } } else { r.wish = clamp(r.wish, -3, 3); r.seen = r.fork = -1; }
-    const a = c.path.at(c.p.s + v * .55), b = c.path.at(c.p.s + v * .25), ta = Math.atan2(b.tx, -b.tz), e = r.wish - c.p.d, need = b.curv * v + wrapAngle(ta + clamp(e * .055, into ? -.42 : -.2, into ? .42 : .2) - c.course) * 2.4, cap = 58 / Math.max(18, v), sharp = Math.max(Math.abs(b.curv), Math.abs(a.curv));
+    const sharp = Math.max(...[.1, .3, .55, .9].map(t => Math.abs(c.path.at(c.p.s + v * t).curv)));
     r.tap -= dt; let nitro = false; if (!c.boost && c.nitro > .55 && sharp < .005 && r.tap <= 0) { nitro = true; r.tap = this.rnd(.5, .9); } else if (c.boost === 1 && r.tap <= 0 && r.tap > -.1) nitro = true;
-    return { steer: steerFor(c, need), brake: v > 34 && Math.abs(b.curv) * v > cap * .92, nitro };
+    return { steer: pilot(c, r.wish, into ? .42 : .2), brake: (!into || Math.abs(r.wish) < 20) && wantDrift(c, .6 + .15 * r.brave), nitro };
   }
   step(dt: number) {
     this.t += dt; const P = this.me, L = main.length * this.laps;

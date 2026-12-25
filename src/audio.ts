@@ -106,6 +106,7 @@ export class Audio {
     if (e === 'roll' || e === 'spin') { this.burst(.45, 'bandpass', 1400, .35, 1.5, .35, t + .1, S, .12); this.burst(.45, 'bandpass', 1400, .3, 1.5, .35, t + .5, S, .12); }
     if (e === 'land') { this.tone('sine', 110, 34, .34, .9, t, S); this.burst(.22, 'lowpass', 900, .8, .7, .3); this.burst(.3, 'bandpass', 1900, .22, 2, .7, t + .03); }
     if (e === 'wall') { hit(.7, .95); this.burst(.4, 'bandpass', 1700, .9, .8, .3); this.tone('square', 190, 60, .2, .3, t, S); [2310, 3170, 4230].forEach(f => this.tone('sine', f, f * .98, .4, .035, t, S)); }
+    if (e === 'exit') this.burst(.35, 'bandpass', 900, .9, .3, 3);
     if (e === 'bottle') [784, 1175, 1568].forEach((f, i) => this.tone('sine', f, f, .22, .16, t + i * .055, S));
     if (e === 'cut') [523, 784].forEach((f, i) => this.tone('triangle', f, f, .25, .14, t + i * .09, S));
     if (e === 'lap') [523, 659, 784, 1047].forEach((f, i) => this.tone('triangle', f, f, .4, .17, t + i * .1, S));

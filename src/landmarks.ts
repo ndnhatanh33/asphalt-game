@@ -126,15 +126,15 @@ export function landmarks(c: Ctx) {
     nhaLong(31, 70, 0);
     for (const [x, z] of [[92, 0], [96, 150], [94, -110]]) tauNhaHang(x, z, 0);
     // ruộng lúa: luống mạ và bờ
-    for (let i = 0; i < 900; i++) { const [r0, r1] = zone('ruộng'), [w0, w1] = [2990, 3420], s = i % 2 ? rnd(r0, r1) : rnd(w0, w1), q = main.at(s, (rnd() < .5 ? -1 : 1) * rnd(16, 70)); if (c.road(q.x, q.z) < 5 || map.natural(q.x, q.z) < 2) continue; K.box(q.x, ground(q.x, q.z) - .1, q.z, 7, .75, 1.1, i % 3 ? '#8cc63a' : '#a6cf45', 0); }
+    for (let i = 0; i < 900; i++) { const [r0, r1] = zone('ruộng'), [w0, w1] = [main.project(-385, 381).s, main.project(-215, 93).s], s = i % 2 ? rnd(r0, r1) : rnd(w0, w1), q = main.at(s, (rnd() < .5 ? -1 : 1) * rnd(16, 70)); if (c.road(q.x, q.z) < 5 || map.natural(q.x, q.z) < 2) continue; K.box(q.x, ground(q.x, q.z) - .1, q.z, 7, .75, 1.1, i % 3 ? '#8cc63a' : '#a6cf45', 0); }
   }
   if (map.id === 'hv') {
     // cầu vượt vịnh: trụ tháp trắng và chân cầu
     const b = bridges[0], m = (b.a + b.b) / 2; stay(K, L, m, 56, 118, '#f0f1ee', '#ff8a3a'); for (let s = b.a + 20; s < b.b - 14; s += 34) { const q = main.at(s); K.cyl(q.x, -9, q.z, 1.7, 1.9, q.y + 6, '#c2c4c0', 8); }
     // Hải Vân Quan: cổng gạch cổ bắc ngang đường ở đỉnh đèo
-    quan(main.project(150, -745).s);
+    quan(main.project(118, -749).s);
     // lô cốt cũ trên đỉnh
-    for (const [s, d] of [[60, 34], [-70, -30]]) { const p = main.project(150, -745).s, q = main.at(p + s, d), y = ground(q.x, q.z); if (c.road(q.x, q.z) < 9) continue; keep(q.x, q.z, 7); K.cyl(q.x, y - 1, q.z, 5, 5.4, 6, '#8d8a7c', 8).cyl(q.x, y + 5, q.z, 5.8, 5.8, .7, '#77746a', 8); }
+    for (const [s, d] of [[60, 34], [-70, -30]]) { const p = main.project(118, -749).s, q = main.at(p + s, d), y = ground(q.x, q.z); if (c.road(q.x, q.z) < 9) continue; keep(q.x, q.z, 7); K.cyl(q.x, y - 1, q.z, 5, 5.4, 6, '#8d8a7c', 8).cyl(q.x, y + 5, q.z, 5.8, 5.8, .7, '#77746a', 8); }
     // hải đăng ở mũi đá
     { const x = 474, z = 290, y = Math.max(1, ground(x, z)); keep(x, z, 7); K.cyl(x, y - 3, z, 6, 7.5, 4, '#9a9486', 10); for (let i = 0; i < 5; i++) K.cyl(x, y + 1 + i * 5, z, 2.9 - i * .28, 3.2 - i * .28, 5, i % 2 ? '#d43a2a' : '#f4f1ea', 12); K.cyl(x, y + 26, z, 2.6, 2.6, .6, '#3a4048', 12); L.cyl(x, y + 26.6, z, 1.3, 1.3, 2.4, '#fff0c0', 10, 3); K.add(new T.ConeGeometry(2.1, 2, 12), x, y + 30, z, '#d43a2a'); }
     // tàu cá và thúng chai ngoài khơi

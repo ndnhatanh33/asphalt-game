@@ -107,19 +107,32 @@ export function setMap(id: MapId) {
   for (const cut of cuts) for (let i = 0; i < cut.n; i++) { const p = main.project(cut.x[i], cut.z[i]); cut.y[i] = p.y + (cut.y[i] - p.y) * smooth(12, 34, Math.abs(p.d)); }   // độ cao khớp đường chính ở hai đầu
   forks = cuts.map((c, i) => { const q = c.at(60); return { s: main.project(c.x[0], c.z[0]).s, e: main.project(c.x[c.n - 1], c.z[c.n - 1]).s, side: Math.sign(main.project(q.x, q.z).d) || 1, name: m.cutNames[i], wide: m.wide.includes(i) }; });
   ramps = m.ramps.map(([k, x, z, d, w, len, h, spin]) => ({ path: paths[k], s0: paths[k].project(x, z).s, len, d, w, h, spin: spin as -1 | 0 | 1 }));
-  if (m.real) autoItems();
+  if (m.real) autoItems(); else if (!m.ramps.length) twistyRamps();
   // thảm tăng tốc: đặt ở đoạn thẳng, xen kẽ trái, giữa, phải, tránh dốc và ngã ba
   pads = []; for (let s = START + 130, k = 0; s < START + main.length - 60; s += 10) {
-    const w = s % main.length, dist = (a: number) => ((w - a + main.length * 1.5) % main.length) - main.length / 2; let ok = true; for (let e = -10; e <= 50; e += 10) if (Math.abs(main.at(s + e).curv) > .0075) ok = false;
+    const w = s % main.length, dist = (a: number) => ((w - a + main.length * 1.5) % main.length) - main.length / 2; let ok = true; for (let e = -10; e <= (m.real ? 50 : 80); e += 10) if (Math.abs(main.at(s + e).curv) > .0075) ok = false;
     if (!ok || ramps.some(r => r.path === main && dist(r.s0) > -60 && dist(r.s0) < r.len + 45) || forks.some(f => Math.abs(dist(f.s) - 20) < 75 || Math.abs(dist(f.e)) < 60)) continue; pads.push({ path: main, s0: w, len: 11, d: [-.48, .48, 0][k++ % 3] * main.at(s).hw, w: 3.6 }); s += 250;
   }
   cuts.forEach((c, i) => { if (forks[i].wide) for (const s of [c.length * .3, c.length * .8]) if (!ramps.some(r => r.path === c && s > r.s0 - 40 && s < r.s0 + r.len + 50)) pads.push({ path: c, s0: s, len: 11, d: 0, w: 3.6 }); });
-  bottles = m.real ? autoBottles() : m.bottles.map(([i, x, z, d]) => { const path = paths[i], p = path.at(path.project(x, z).s, d); return { x: p.x, y: p.y + 1, z: p.z }; });
+  bottles = m.real ? autoBottles() : !m.bottles.length ? apexBottles() : m.bottles.map(([i, x, z, d]) => { const path = paths[i], p = path.at(path.project(x, z).s, d); return { x: p.x, y: p.y + 1, z: p.z }; });
 }
 /** Màn đường thật: tự tìm đoạn thẳng để đặt dốc nhảy, cách đều nhau, luân phiên bên trái phải. */
 function autoItems() {
   let k = 0; const flat = (p: Path, s: number) => { for (let e = -30; e <= 120; e += 10) if (Math.abs(p.at(s + e).curv) > .0045) return false; return true; };
   for (let s = START + 420; s < START + main.length - 200; s += 20) { const w = s % main.length; if (!flat(main, w) || tunnels.some(t => w > t.a - 160 && w < t.b + 60) || w > main.length - 60 || w < 5) continue; const mid = k % 5 === 4 && main.at(w).hw > 7; ramps.push({ path: main, s0: w, len: mid ? 22 : 20, d: mid ? 0 : k % 2 ? 4 : -4, w: mid ? 6.4 : 5.4, h: mid ? 3.4 : 2.8, spin: ([0, 1, 0, -1, 1] as const)[k % 5] }); k++; s += 640; }
+}
+/** Màn nhiều cua: dốc chỉ đặt ở đoạn đủ thẳng để kịp đáp xuống trước khúc cua kế. */
+function twistyRamps() {
+  let k = 0; for (let s = START + 100; s < START + main.length - 110; s += 6) {
+    const w = s % main.length; let ok = true; for (let e = -12; e <= 66; e += 6) if (Math.abs(main.at(w + e).curv) > .008) ok = false;
+    if (!ok || w < 5 || w > main.length - 110 || tunnels.some(t => w > t.a - 70 && w < t.b + 4) || forks.some(f => Math.abs(w - f.s) < 60 || Math.abs(w - f.e) < 50)) continue; const mid = k % 3 === 1; ramps.push({ path: main, s0: w, len: 20, d: mid ? 0 : k % 2 ? 4 : -4, w: mid ? 6.4 : 5.4, h: mid ? 3 : 2.6, spin: ([1, 0, -1] as const)[k % 3] }); k++; s += 200;
+  }
+}
+/** Bình nitro nằm ở mép trong đỉnh cua: ôm cua đúng đường thì ăn được. */
+function apexBottles() {
+  const o: typeof bottles = []; let last = START + 60; const put = (p: Path, s: number, d: number) => { const q = p.at(s, d); o.push({ x: q.x, y: q.y + 1, z: q.z }); };
+  for (let s = START + 60; s < START + main.length - 60; s += 2) { const c = main.at(s).curv, a = Math.abs(c); if (a < .022 || a < Math.abs(main.at(s - 2).curv) || a < Math.abs(main.at(s + 2).curv) || s - last < 190) continue; put(main, s, Math.sign(c) * (main.at(s).hw - 3.4)); last = s; }
+  for (const c of cuts) put(c, c.length / 2, 0); return o;
 }
 function autoBottles() {
   const o: typeof bottles = []; let k = 0; const row = (p: Path, a: number, b: number) => { for (let s = a; s < b; s += 330, k++) { const q = p.at(s, [-4, 3, 0, 4, -3][k % 5]); if (ramps.some(r => r.path === p && s > r.s0 - 12 && s < r.s0 + r.len + 40)) continue; o.push({ x: q.x, y: q.y + 1, z: q.z }); } };
