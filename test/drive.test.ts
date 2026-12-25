@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { main, lead, map, cuts, paths, pads, ramps, rampHeight, setMap, bottles, type MapId } from '../src/track.ts';
+import { main, map, cuts, paths, pads, ramps, rampHeight, setMap, bottles, type MapId } from '../src/track.ts';
 import { MAPS } from '../src/maps.ts';
 import { Car, steerFor, type Input } from '../src/car.ts';
 import { Arms } from '../src/arms.ts';
@@ -29,7 +29,7 @@ for (const id of Object.keys(MAPS) as MapId[]) test('màn ' + id, async t => {
   // hai đoạn đường khác nhau không được đè lên nhau
   let gap = 1e9; for (let i = 0; i < main.n; i += 6) for (let j = i + 60; j < main.n - 60 + i; j += 6) if (j < main.n) gap = Math.min(gap, Math.hypot(main.x[i] - main.x[j], main.z[i] - main.z[j]));
   console.log(id, 'dài', main.length.toFixed(0), 'bán kính nhỏ nhất', r.toFixed(0), 'dốc nhất', sl.toFixed(2), 'gần nhau nhất', gap.toFixed(0), 'tắt', cuts.map(c => c.length.toFixed(0)).join());
-  const real = !!map.real, lapSecs = Math.max(150, (main.length + (lead?.length ?? 0)) / 36); assert.ok(main.length > (real ? 8000 : 3000) && main.length < (real ? 17000 : 6500)); assert.ok(r > 13 && (real || r < 30), 'phải có cua tay áo'); assert.ok(sl < .27); assert.ok(gap > 36);
+  const real = !!map.real, lapSecs = Math.max(150, main.length / 36); assert.ok(main.length > (real ? 8000 : 3000) && main.length < (real ? 22500 : 6500)); assert.ok(r > 13 && (real || r < 30), 'phải có cua tay áo'); assert.ok(sl < .27); assert.ok(gap > 36);
   for (const q of ramps) assert.ok(q.s0 > 1 && Math.abs(q.d) + q.w / 2 < q.path.at(q.s0).hw + 2, 'dốc lệch'); assert.ok(bottles.length > 10);
   await t.test('không chạm gì vẫn hết vòng', () => { const r = drive(() => ({ steer: 0, brake: false, nitro: false }), lapSecs); console.log('  buông tay', JSON.stringify(r)); assert.ok(r.laps.length >= 1); });
   await t.test('lái tốt nhanh hơn, có nhảy dốc', () => { const r = drive(bot(c => { const n = ramps.find(r => r.path === c.path && r.s0 - c.p.s > -r.len && r.s0 - c.p.s < 130); return n ? n.d : 0; }, { nitro: true }), lapSecs); console.log('  bot', JSON.stringify(r)); assert.ok(r.laps.length >= 1 && r.ev.jump > 0 && r.ev.roll > 0 && r.maxAir < 3.6); });

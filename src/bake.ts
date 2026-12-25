@@ -43,12 +43,12 @@ export function bake(root: T.Object3D, lod: Lod[], made: T.Texture[], cast: bool
   const layers: (T.Texture | null)[] = [null], layer = (t: T.Texture | null | undefined) => { if (!t) return 0; let i = layers.indexOf(t); if (i < 0) i = layers.push(t) - 1; return i; };
   const cells = new Map<string, Out>(), done = new Set<T.BufferGeometry>(), range = new Map(lod.map(l => [l.m, l.r - ((l.m as T.InstancedMesh).boundingSphere?.radius ?? 0)])), M = new T.Matrix4(), N = new T.Matrix3(), v = new T.Vector3(), C = new T.Color(), I = new T.Color(); let win = false;
   for (const o of list) {
-    const g = o.geometry, m = o.material as any, inst = o instanceof T.InstancedMesh ? o : null; if (!done.has(g)) { done.add(g); quads(g); }
+    const g = o.geometry, m = o.material as any, inst = o instanceof T.InstancedMesh ? o : null; if (!done.has(g)) { done.add(g); if (!g.index) quads(g); }
     const basic = m.type === 'MeshBasicMaterial', tree = m.alphaTest > 0, La = layer(m.map), Le = m.emissiveMap ? layer(m.emissiveMap) : La, em: T.Color | undefined = m.emissive, ei = basic || !em ? 0 : m.emissiveIntensity * Math.max(em.r, em.g, em.b), glow = !basic && !m.emissiveMap && ei > 0; if (Le !== La) win = true;
     const far = range.get(o) ?? 1150, near = far < 700, P = g.attributes.position, G = g.attributes.normal, U = g.attributes.uv, K = m.vertexColors ? g.attributes.color : null, size = tree ? 260 : near ? 170 : 280;
     for (let q = 0; q < (inst?.count ?? 1); q++) {
       if (inst) { inst.getMatrixAt(q, M); M.premultiply(o.matrixWorld); if (inst.instanceColor) inst.getColorAt(q, I); else I.setRGB(1, 1, 1); } else { M.copy(o.matrixWorld); I.setRGB(1, 1, 1); }
-      N.getNormalMatrix(M); v.copy(g.boundingSphere!.center).applyMatrix4(M); const key = [tree ? 'T' : near ? 'n' : 'f', Math.floor(v.x / size), Math.floor(v.z / size)].join(), b = cells.get(key) ?? cells.set(key, { p: [], n: [], u: [], c: [], a: [], ix: [], far: 0, cast: false }).get(key)!, base = b.p.length / 3; b.far = Math.max(b.far, far); b.cast ||= o.castShadow;
+      N.getNormalMatrix(M); v.copy(g.boundingSphere!.center).applyMatrix4(M); const key = [tree ? 'T' : near ? 'n' : far < 1000 ? 'm' : 'f', Math.floor(v.x / size), Math.floor(v.z / size)].join(), b = cells.get(key) ?? cells.set(key, { p: [], n: [], u: [], c: [], a: [], ix: [], far: 0, cast: false }).get(key)!, base = b.p.length / 3; b.far = Math.max(b.far, far); b.cast ||= o.castShadow;
       for (let i = 0; i < P.count; i++) {
         v.fromBufferAttribute(P, i).applyMatrix4(M); b.p.push(v.x, v.y, v.z); if (G) { v.fromBufferAttribute(G, i).applyMatrix3(N); const l = v.length() || 1, w = tree ? .9 : 1; b.n.push(v.x / l * w, v.y / l * w, v.z / l * w); } else b.n.push(0, 1, 0);
         if (U) b.u.push(U.getX(i), U.getY(i)); else b.u.push(0, 0); C.copy(m.color).multiply(I); if (K) { C.r *= K.getX(i); C.g *= K.getY(i); C.b *= K.getZ(i); } let lum = basic ? 1 : 0;
@@ -58,12 +58,12 @@ export function bake(root: T.Object3D, lod: Lod[], made: T.Texture[], cast: bool
     }
     o.removeFromParent();
   }
-  { const gone = new Set<T.Object3D>(list); for (let i = lod.length; i--;) if (gone.has(lod[i].m)) lod.splice(i, 1); for (const g of done) g.dispose(); }
+  { const gone = new Set<T.Object3D>(list); for (let i = lod.length; i--;) if (gone.has(lod[i].m)) lod.splice(i, 1); for (const g of done) g.dispose(); list.length = 0; done.clear(); range.clear(); }   // hàm nạp lại ảnh giữ cả khung này trong bộ nhớ nên phải tự dọn
   const pack = () => { const data = new Uint8Array(S * S * 4 * layers.length); layers.forEach((t, i) => data.set(flip(t), i * S * S * 4)); return data; }, tex = new T.DataArrayTexture(pack(), S, S, layers.length); tex.userData.refill = () => { if (!tex.image.data) (tex.image as any).data = pack(); tex.needsUpdate = true; };   // nạp lại sau khi mất card đồ họa
   tex.colorSpace = T.SRGBColorSpace; tex.wrapS = tex.wrapT = T.RepeatWrapping; tex.minFilter = T.LinearMipmapLinearFilter; tex.magFilter = T.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true; tex.onUpdate = () => { (tex.image as any).data = null; }; made.push(tex);
   const arr = { value: tex }, solid = shared(arr, win, false), leaf = shared(arr, false, true), i8 = (a: number[]) => { const r = new Int8Array(a.length / 3 * 4); for (let i = 0, j = 0; i < a.length; i += 3, j += 4) for (let e = 0; e < 3; e++) r[j + e] = Math.round(a[i + e] * 127); return r; }, u16 = (a: number[]) => { const r = new Uint16Array(a.length / 3 * 4); for (let i = 0, j = 0; i < a.length; i += 3, j += 4) for (let e = 0; e < 3; e++) r[j + e] = Math.min(65535, a[i + e] / GAIN * 65535); for (let j = 3; j < r.length; j += 4) r[j] = 65535 / GAIN; return r; };
   for (const [k, b] of cells) {
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new T.BufferAttribute(i8(b.n), 4, true)); g.setAttribute('tuv', new T.Float32BufferAttribute(b.u, 2)); g.setAttribute('color', new T.BufferAttribute(u16(b.c), 4, true)); g.setAttribute('aux', new T.BufferAttribute(new Uint8Array(b.a), 4)); g.setIndex(b.ix); g.computeBoundingSphere();
-    const q = new T.Mesh(g, k[0] === 'T' ? leaf : solid), s = g.boundingSphere!; q.castShadow = b.cast && cast && k[0] !== 'T'; q.receiveShadow = k[0] !== 'T'; root.add(q); lod.push({ m: q, x: s.center.x, z: s.center.z, r: b.far + s.radius });
+    cells.delete(k); const q = new T.Mesh(g, k[0] === 'T' ? leaf : solid), s = g.boundingSphere!; q.castShadow = b.cast && cast && k[0] !== 'T'; q.receiveShadow = k[0] !== 'T'; root.add(q); lod.push({ m: q, x: s.center.x, z: s.center.z, r: b.far + s.radius });
   }
 }

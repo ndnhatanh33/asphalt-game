@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { map, main, lead, from, streetsAt, cuts, forks, paths, ramps, pads, rampHeight, bottles, insideOther, smooth, clamp, BRIDGE, START, overBridge, zoneAt, zone, tunnels, inTunnel, bridges, onBridge, type Path } from './track.ts';
+import { map, main, streetsAt, cuts, forks, paths, ramps, pads, rampHeight, bottles, insideOther, smooth, clamp, BRIDGE, START, overBridge, zoneAt, zone, tunnels, inTunnel, bridges, onBridge, type Path } from './track.ts';
 import { ZI, type MapDef } from './maps.ts';
 import { dim, type Street, type Kind, type VKind } from './street.ts';
 import { MODELS, carBody } from './cars.ts';
@@ -11,6 +11,7 @@ import type { Car } from './car.ts';
 import { landmarks } from './landmarks.ts';
 import { drawn } from './tex.ts';
 import { bake, type Lod } from './bake.ts';
+import { Town, NAMES } from './town.ts';
 import type { Mood } from './mood.ts';
 
 let seed = 11; const rnd = (a = 0, b = 1) => { seed = seed * 16807 % 2147483647; return a + (b - a) * seed / 2147483647; };
@@ -27,7 +28,7 @@ export async function load(on: (f: number) => void): Promise<Assets> {
 }
 /** Phần riêng của màn và thời điểm, tải khi cần. */
 export async function loadMap(A: Assets, m: MapDef, d: Mood, on: (f: number) => void) {
-  const o = m.base ?? m.id, F = o === 'dl' ? [0, 2, 4] : o === 'ct' ? [0, 1, 2, 3] : [0, 1, 2, 3, 4], l = texs(A, [...d.sky, ...F.map(i => `fac${i}.jpg`), ...(d.win ? F.map(i => `fac${i}n.jpg`) : []), ...[...new Set(m.kinds)].map(k => `tr${k}.webp`)]);
+  const o = m.base ?? m.id, F = ['up0', 'up1', 'shop', 'fac0', 'fac1', ...(o === 'dl' || o === 'hv' || o === 'dn' ? ['fac4'] : [])], l = texs(A, [...d.sky, 'wall.jpg', ...F.map(i => i + '.jpg'), ...(d.win ? F.map(i => i + 'n.jpg') : []), ...[...new Set(m.kinds)].map(k => `tr${k}.webp`)]);
   if (o === 'dn' && !A.bridge) l.push(gl.loadAsync(url('bridge.glb')).then(g => { A.bridge = g.scene; })); await tick(l, on);
 }
 
@@ -81,7 +82,7 @@ function sideStreets(root: T.Group) {
 }
 /** Biển tên đường xanh chữ trắng ở đầu mỗi đường thật. */
 function plates(root: T.Group) {
-  const list: { s: number; n: string; p: Path }[] = streetsAt.map(([s, n]) => ({ s: s + 34, n, p: main })); if (lead) list.push({ s: from + 60, n: 'Cầu Cần Thơ', p: lead }, { s: lead.length - 380, n: 'Quang Trung', p: lead });
+  const list: { s: number; n: string; p: Path }[] = streetsAt.map(([s, n]) => ({ s: s + 34, n, p: main }));
   const ok = list.filter(l => !inTunnel(l.s) && !overBridge(l.p.at(l.s).x, l.p.at(l.s).z)), H = 64, n = ok.length; if (!n) return; const t = canvasTex(1024, H * n, c => ok.forEach((l, i) => { const y = i * H; c.fillStyle = '#0b5cab'; c.fillRect(0, y, 1024, H); c.strokeStyle = '#fff'; c.lineWidth = 4; c.strokeRect(5, y + 5, 1014, H - 10); c.fillStyle = '#fff'; c.font = '700 42px Saira,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText((/^(Cầu|Hầm|Công trường|Vòng|Nhánh|Nút|Đèo|Đoạn)/.test(l.n) ? l.n : 'Đường ' + l.n).toUpperCase(), 512, y + H / 2 + 2, 980); }));
   const p: number[] = [], uv: number[] = [], N: number[] = [], ix: number[] = [], pole = new T.MeshLambertMaterial({ color: '#8b9298' }); ok.forEach((l, i) => { const q = l.p.at(l.s), e = l.p.at(l.s, q.hw + 5.4), rx = -q.tz, rz = q.tx, W = 4.6, y = q.y + 4.4, o = p.length / 3, v1 = 1 - i / n, v0 = 1 - (i + 1) / n; for (const [a, b, u, v] of [[-W, 0, 0, v0], [W, 0, 1, v0], [W, .58 * 1.7, 1, v1], [-W, .58 * 1.7, 0, v1]]) { p.push(e.x + rx * a, y + b, e.z + rz * a); N.push(-q.tx, 0, -q.tz); uv.push(u, v); } ix.push(o, o + 1, o + 2, o, o + 2, o + 3); for (const d of [-W + .3, W - .3]) { const m = new T.Mesh(new T.BoxGeometry(.18, 6.5, .18), pole); m.position.set(e.x + rx * d + q.tx * .15, y - 2.2, e.z + rz * d + q.tz * .15); root.add(m); } });
   const g = new T.BufferGeometry(); set(g, p, N, uv); g.setIndex(ix); const m = new T.Mesh(g, new T.MeshLambertMaterial({ map: t, emissive: '#fff', emissiveMap: t, emissiveIntensity: .45, side: T.DoubleSide })); m.userData.keep = true; m.frustumCulled = false; root.add(m);
@@ -139,16 +140,19 @@ function road(root: T.Group, path: Path, mat: T.Material, lift: number) {
 }
 function rails(root: T.Group, path: Path, mat: T.Material) {
   // mặt cắt: [ra ngoài, cao, màu]
-  const paved = path === main || path === lead || forks[cuts.indexOf(path)].wide, PR: [number, number, string][] = paved ? [[.05, 0, '#b8b2a8'], [.3, .5, '#c4beb3'], [.35, .82, '#ece8df'], [.6, .82, '#ece8df'], [.72, -1.5, '#8f8a80']] : [[.1, 0, '#6b5134'], [.15, .55, '#8a6a45'], [.4, .55, '#9a7a52'], [.5, -1.5, '#5a4329']];
+  const paved = path === main || forks[cuts.indexOf(path)].wide, PR: [number, number, string][] = paved ? [[.05, 0, '#b8b2a8'], [.3, .5, '#c4beb3'], [.35, .82, '#ece8df'], [.6, .82, '#ece8df'], [.72, -1.5, '#8f8a80']] : [[.1, 0, '#6b5134'], [.15, .55, '#8a6a45'], [.4, .55, '#9a7a52'], [.5, -1.5, '#5a4329']];
   const GO: [number, number, string][] = [[.05, 0, '#c98a1e'], [.25, .35, '#f0b429'], [.3, .9, '#ffcf4a'], [.55, .95, '#ffdf7a'], [.75, .3, '#d89a22'], [.8, -3.4, '#b57c1a']], GR: [number, number, string][] = [[.3, 1.25, '#e0a020'], [.34, 1.38, '#ffe08a'], [.5, 1.38, '#ffd25a'], [.52, 1.22, '#b98216']];
   const WH: [number, number, string][] = [[.05, 0, '#b9bcc0'], [.25, .4, '#d5d8da'], [.3, .95, '#eef0f0'], [.55, .98, '#f6f7f6'], [.75, .3, '#c9ccce'], [.8, -3.4, '#9ea2a6']], RL: [number, number, string][] = [[.44, 1.12, '#cfd6da'], [.4, 1.2, '#eef3f5'], [.52, 1.2, '#eef3f5'], [.5, 1.1, '#8f979c']], c = new T.Color();
   const N = path.closed ? path.n : path.n - 1;
   for (const sd of [-1, 1]) for (let a = 0; a < N; a += STEP) {
     const p: number[] = [], k: number[] = [], ix: number[] = [], m = Math.min(STEP, N - a);
+    const KB: [number, number, string][] = [[.05, 0, '#a9a498'], [.1, .2, '#c9c3b5'], [.5, .2, '#d3cdbf'], [.52, .1, '#a9a498']], T1: [number, number, string][] = [[.28, .58, '#8d989c'], [.24, .63, '#dfe6e8'], [.32, .63, '#c3cccf'], [.28, .57, '#6f797d']], T2 = T1.map(([w, y, c]) => [w, y + .36, c] as [number, number, string]);
     const ok = (i: number) => { const e = path.at(i * path.ds, sd * (path.hw[path.idx(i)] + .3)); return !(path === main && overBridge(e.x, e.z)) && !insideOther(path, e.x, e.z, .3); };
     for (let j = 0; j < m; j++) {
       if (!ok(a + j) || !ok(a + j + 1)) continue;
-      const br = onBridge((a + j) * path.ds, path), gs = !!br; for (const pr of br ? br.gold ? [GO, GR] : [WH, RL] : paved ? [PR, RL] : [PR]) {
+      const br = onBridge((a + j) * path.ds, path), si = (a + j) * path.ds, city = path === main && !br && street(si, sd) && street(si + 4, sd) && !mouth(si, sd), gs = !!br || city;
+      if (city && (a + j) % 2 === 0) { const i = path.idx(a + j), o = p.length / 3, d = sd * (path.hw[i] + .28); for (const e of [-.05, .05]) for (const y of [.15, .99]) { p.push(path.x[i] - path.tz[i] * d + path.tx[i] * e, path.y[i] + y, path.z[i] + path.tx[i] * d + path.tz[i] * e); c.set('#c9d1d4'); k.push(c.r, c.g, c.b); } ix.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); }
+      for (const pr of city ? [KB, T1, T2] : br ? br.gold ? [GO, GR] : [WH, RL] : paved ? [PR, RL] : [PR]) {
         const o = p.length / 3;
         for (const e of [0, 1]) { const i = path.idx(a + j + e), hw = path.hw[i]; for (const [w, y, col] of pr) { const d = sd * (hw + w); p.push(path.x[i] - path.tz[i] * d, path.y[i] + y, path.z[i] + path.tx[i] * d); c.set(paved && !gs && y === .5 && ((a + j) >> 2) % 2 ? '#c23a2c' : col); k.push(c.r, c.g, c.b); } }
         const L = pr.length; for (let q = 0; q < L - 1; q++) sd > 0 ? ix.push(o + q, o + q + 1, o + L + q, o + q + 1, o + L + q + 1, o + L + q) : ix.push(o + q, o + L + q, o + q + 1, o + q + 1, o + L + q, o + L + q + 1);
@@ -216,56 +220,79 @@ function near(used: [number, number, number][], x: number, z: number, r: number)
 }
 const keep = (used: [number, number, number][], x: number, z: number, r: number) => { used.push([x, z, r]); };
 function buildings(root: T.Group, A: Assets, used: [number, number, number][]) {
-  const cells = new Map<string, { p: number[]; n: number[]; uv: number[] }>(), roofs = new Map<string, { p: number[]; n: number[]; k: number[] }>(), roofAt = (x: number, z: number) => { const k = Math.floor(x / 220) + ',' + Math.floor(z / 220); return roofs.get(k) ?? roofs.set(k, { p: [], n: [], k: [] }).get(k)!; }, col = new T.Color();
-  const add = (f: number, x: number, z: number, w: number, d: number, h: number, a: number, y: number, slim = false) => {
-    const roof = roofAt(x, z), key = f + ':' + Math.floor(x / 220) + ',' + Math.floor(z / 220), b = cells.get(key) ?? cells.set(key, { p: [], n: [], uv: [] }).get(key)!, ca = Math.cos(a), sa = Math.sin(a), P = (u: number, v: number, yy: number) => [x + u * ca + v * sa, yy, z - u * sa + v * ca];
-    const c = [[-w / 2, d / 2], [w / 2, d / 2], [w / 2, -d / 2], [-w / 2, -d / 2]];
-    for (let i = 0; i < 4; i++) {
-      const [u0, v0] = c[i], [u1, v1] = c[(i + 1) % 4], L = Math.max(1, Math.round(Math.hypot(u1 - u0, v1 - v0) / (f === 1 ? 2 : 4))) / (f === 1 ? 8 : 4), nx = (v1 - v0), nz = -(u1 - u0), l = Math.hypot(nx, nz), N = [-(nx * ca + nz * sa) / l, 0, -(-nx * sa + nz * ca) / l], q = [P(u0, v0, y), P(u1, v1, y), P(u1, v1, y + h), P(u0, v0, y + h)], T_ = [[0, 0], [L, 0], [L, h / 16], [0, h / 16]];
-      for (const k of [0, 1, 2, 0, 2, 3]) { b.p.push(...q[k]); b.n.push(...N); b.uv.push(T_[k][0], T_[k][1]); }
-    }
-    const top = (ww: number, dd: number, y0: number, hh: number, cc: string) => { col.set(cc); const e = [[-ww, dd], [ww, dd], [ww, -dd], [-ww, -dd]].map(([u, v]) => [u / 2, v / 2]); for (const k of [0, 1, 2, 0, 2, 3]) { roof.p.push(...P(e[k][0], e[k][1], y0 + hh)); roof.n.push(0, 1, 0); roof.k.push(col.r, col.g, col.b); } for (let i = 0; i < 4; i++) { const s = e[i], t = e[(i + 1) % 4], q = [P(s[0], s[1], y0), P(t[0], t[1], y0), P(t[0], t[1], y0 + hh), P(s[0], s[1], y0 + hh)], nn = P(s[0] + t[0], s[1] + t[1], 0), l = Math.hypot(nn[0] - x, nn[2] - z); for (const k of [0, 1, 2, 0, 2, 3]) { roof.p.push(...q[k]); roof.n.push((nn[0] - x) / l, 0, (nn[2] - z) / l); roof.k.push(col.r * .9, col.g * .9, col.b * .9); } } };
-    if (slim) { col.set(['#cfc9be', '#b9a596', '#a8583c', '#c9c4b4', '#9aa0a2'][Math.abs(Math.round(x + z)) % 5]); for (const k of [0, 1, 2, 0, 2, 3]) { roof.p.push(...P(c[k][0], c[k][1], y + h)); roof.n.push(0, 1, 0); roof.k.push(col.r, col.g, col.b); } return; }
-    top(w + .5, d + .5, y + h, .7, '#cfc9be'); if (w > 9) top(w * .4, d * .4, y + h + .7, 3, '#a9a59c');
-  };
-  const free = (x: number, z: number, r: number) => { const q = nearestRoad(x, z); return q.e > r; }, put = (x: number, z: number, r: number) => { if (near(used, x, z, r)) return false; used.push([x, z, r]); return true; };
-  landmarks({ root, md, used, ground, rnd, tower: add, road: (x, z) => nearestRoad(x, z).e });
-  const gable = (x: number, z: number, w: number, d: number, a: number, y: number, h: number, cc: string) => { const roof = roofAt(x, z); col.set(cc); const ca = Math.cos(a), sa = Math.sin(a), P = (u: number, v: number, yy: number) => [x + u * ca + v * sa, yy, z - u * sa + v * ca], W = w / 2 + .6, D = d / 2 + .6; for (const sd of [-1, 1]) { const q = [P(-W, sd * D, y - .3), P(W, sd * D, y - .3), P(W, 0, y + h), P(-W, 0, y + h)]; for (const k of [0, 1, 2, 0, 2, 3]) { roof.p.push(...q[k]); roof.n.push(sa * sd * .55, .8, ca * sd * .55); roof.k.push(col.r, col.g, col.b); } } for (const e of [-1, 1]) for (const [u, v, yy] of [[e * w / 2, -d / 2, y], [e * w / 2, d / 2, y], [e * w / 2, 0, y + h]]) { roof.p.push(...P(u, v, yy)); roof.n.push(e * ca, 0, -e * sa); roof.k.push(.86, .76, .6); } };
-  const dl = base() === 'dl', hcm = base() === 'hcm', low = base() === 'dn' ? [2, 2, 3] : [2, 3];
-  // nhà thật: mặt bằng, hướng lấy từ bản đồ; mặt tiền do game vẽ
+  const W = new Town(rnd, base()), dl = base() === 'dl', hcm = base() === 'hcm', ups = W.look.up, fl = () => ups[Math.floor(rnd(0, ups.length - 1e-6))], roofC = ['#a4512e', '#7d3a28', '#8a5a3a', '#9a3f2c'];
+  const free = (x: number, z: number, r: number) => nearestRoad(x, z).e > r, put = (x: number, z: number, r: number) => { if (near(used, x, z, r)) return false; used.push([x, z, r]); return true; };
+  const tower = (f: number, x: number, z: number, w: number, d: number, h: number, a: number, y: number) => f === 2 || f === 3 ? W.row(x, z, w, d, a, y, () => Math.round((h - 4) / 3.3), 1) : W.block(f as 0 | 1 | 4, x, z, w, d, h, a, y);
+  landmarks({ root, md, used, ground, rnd, tower, road: (x, z) => nearestRoad(x, z).e });
+  /** Biệt thự mái ngói kiểu Pháp. */
+  const villa = (x: number, z: number, w: number, d: number, h: number, a: number, y: number, v: number) => { W.block(4, x, z, w, d, h, a, y, false); W.gable(W.frame(x, z, a), w, d, y + h, clamp(d * .4, 2, 5), roofC[v % 4], '#eadcb8', true, .7); };
+  const slope = (x: number, z: number, w: number, d: number) => Math.min(ground(x, z), ground(x + w * .4, z), ground(x - w * .4, z), ground(x, z + d * .4), ground(x, z - d * .4));
+  // nhà thật: mặt bằng, hướng lấy từ bản đồ; mặt tiền do game vẽ, luôn quay ra đường
   if (map.real) for (const b of map.real.houses) {
-    if (near(used, b.x, b.z, 2)) continue; const rural = dl || base() === 'hv', y = rural ? Math.min(ground(b.x, b.z), ground(b.x + b.w * .4, b.z), ground(b.x - b.w * .4, b.z), ground(b.x, b.z + b.d * .4), ground(b.x, b.z - b.d * .4)) - .4 : 4, h = b.h + (rural ? .8 : 0), v = Math.abs(Math.round(b.x * 7 + b.z * 13)); keep(used, b.x, b.z, Math.hypot(b.w, b.d) * .42);
-    if (rural && h < 14 && Math.max(b.w, b.d) < 34) { const turn = b.d > b.w, w = turn ? b.d : b.w, d = turn ? b.w : b.d, a = turn ? b.a + Math.PI / 2 : b.a; add(4, b.x, b.z, w, d, h, a, y, true); gable(b.x, b.z, w, d, a, y + h, clamp(d * .34, 2, 5), ['#a4512e', '#7d3a28', '#8a5a3a', '#9a3f2c'][v % 4]); continue; }
-    add(h > 60 ? 1 : h > 27 ? v % 3 ? 1 : 0 : h > 17 ? hcm && v % 2 ? 1 : 0 : Math.min(b.w, b.d) > 26 ? 0 : low[v % low.length], b.x, b.z, b.w, b.d, h, b.a, y, h < 27);
+    if (near(used, b.x, b.z, 2)) continue; const hill = dl || base() === 'hv', v = Math.abs(Math.round(b.x * 7 + b.z * 13)); let { w, d, a } = b; const r = nearestRoad(b.x, b.z), close = r.e < 60; keep(used, b.x, b.z, Math.hypot(w, d) * .42);
+    if (close) { const q = r.p.at(r.s), t = [0, 1, 2, 3].map(k => { const e = a + k * Math.PI / 2; return Math.sin(e) * (q.x - b.x) + Math.cos(e) * (q.z - b.z); }), k = t.indexOf(Math.max(...t)); a += k * Math.PI / 2; if (k % 2) [w, d] = [d, w]; } else if (d < w * .6) { a += Math.PI / 2; [w, d] = [d, w]; }
+    const y = hill ? slope(b.x, b.z, b.w, b.d) - .4 : 4, lv = Math.max(0, Math.round((b.h - 3.6) / 3.3)), front = r.e - d / 2 < 16, nr = front ? 2 : r.e < 50 ? 1 : 0, u = map.real.urban(b.x, b.z);
+    if (b.h > 27) W.block(b.h > 60 || v % 3 ? 1 : 0, b.x, b.z, w, d, b.h, a, y, true, front);
+    else if (Math.min(w, d) > 21 || w * d > 520) W.hall(b.x, b.z, w, d, a, y, clamp(lv + 1, 1, 5));
+    else if (hill && v % 5 < 2 && w < 30) villa(b.x, b.z, Math.max(w, 6), d, clamp(b.h, 4, 8), a, y, v);
+    else if (base() === 'ct' && u < .3 && w < 13) W.tube(b.x, b.z, w, Math.min(d, 15), a, y, v % 4 ? 0 : 1, nr, v % 4 > 0);
+    else if (w > 13 && lv > 3 && v % 2) W.block(0, b.x, b.z, w, d, b.h, a, y, true, front);
+    else W.row(b.x, b.z, w, d, a, y, () => clamp(Math.round(lv * .4 + fl() * .7 + rnd(-.4, .4)), 0, 7), nr);
   }
-  // nhà bám sát đường
-  for (let s = 0; s < main.length; s += 6) for (const sd of [-1, 1]) {
-    const q = main.at(s), zn = zoneAt(s), bd = ZI[zn].build; if (!bd || onBridge(s) || (map.real ? [90, 150, 210].some(d => { const e = main.at(s, sd * d); return map.natural(e.x, e.z) < 1; }) : bd === 'beach' && sd < 0)) continue; const beach = bd === 'beach', a = Math.atan2(-q.tz, q.tx);
-    if (dl) { if (rnd() < (bd === 'villa' ? .72 : .3)) continue; const w = rnd(11, 15), d = rnd(8, 10), off = q.hw + rnd(7, 13) + d / 2, e = main.at(s, sd * off); if (map.natural(e.x, e.z) < 2 || !free(e.x, e.z, d / 2 + 3) || !put(e.x, e.z, w / 2 + 2)) continue; const y = Math.min(ground(e.x, e.z), q.y) - .3; add(4, e.x, e.z, w, d, 8, a, y); gable(e.x, e.z, w, d, a, y + 8, 3.6, ['#a4512e', '#7d3a28', '#8a5a3a'][s % 3]); continue; }
-    const big = bd !== 'old' && rnd() < (beach ? .75 : hcm ? .45 : .26), w = big ? rnd(18, 26) : 16, d = big ? 18 : 13, off = q.hw + 6 + d / 2, e = main.at(s, sd * off); if (natural(e.x, e.z) < 3 || !free(e.x, e.z, d / 2 + 2.5) || !put(e.x, e.z, w / 2 + .3)) continue;
-    const f = big ? (rnd() < (hcm ? .55 : .3) ? 1 : 0) : bd === 'old' ? 4 : low[Math.floor(rnd(0, low.length))]; add(f, e.x, e.z, w, d, big ? 3.2 * Math.floor(rnd(7, beach ? 24 : hcm ? 26 : 14)) : f === 4 ? 8 : 16, a, 4); if (f === 4) gable(e.x, e.z, w, d, a, 12, 3.4, '#9c4a2c');
+  // nhà bám sát đường, lấp chỗ bản đồ chưa có
+  const lot = map.real ? 5 : 16; for (let s = 0; s < main.length; s += map.real ? 2.6 : 6) for (const sd of [-1, 1]) {
+    const q = main.at(s), zn = zoneAt(s), bd = ZI[zn].build; if (!bd || onBridge(s) || (map.real ? [90, 150, 210].some(d => { const e = main.at(s, sd * d); return map.natural(e.x, e.z) < 1; }) : bd === 'beach' && sd < 0)) continue; const beach = bd === 'beach', a = Math.atan2(-q.tz, q.tx) + (sd > 0 ? Math.PI : 0);
+    if (dl) { if (rnd() < (map.real ? .55 : bd === 'villa' ? .72 : .3)) continue; const vl = rnd() < (map.real ? .3 : 1), w = vl ? rnd(10, 14) : rnd(4.6, 6.6), d = vl ? rnd(8, 10) : 12, off = q.hw + (vl ? rnd(7, 13) : 6) + d / 2, e = main.at(s, sd * off); if (map.natural(e.x, e.z) < 2 || !free(e.x, e.z, d / 2 + 3) || mouth(s, sd) || !put(e.x, e.z, w / 2 + (vl ? 2 : .05))) continue; const y = Math.min(ground(e.x, e.z), q.y) - .3; if (vl) villa(e.x, e.z, w, d, 7.4, a, y, Math.floor(s)); else W.tube(e.x, e.z, w, d, a, y, fl(), 2); continue; }
+    const big = bd !== 'old' && rnd() < (map.real ? (beach ? .16 : hcm ? .06 : .02) : beach ? .75 : hcm ? .45 : .26), w = big ? rnd(18, 26) : lot, d = big ? 18 : rnd(11, 14), off = q.hw + 5.4 + d / 2, e = main.at(s, sd * off); if (natural(e.x, e.z) < 3 || !free(e.x, e.z, d / 2 + 2.5) || mouth(s, sd) || !put(e.x, e.z, w / 2 + .05)) continue;
+    if (big) W.block(rnd() < (hcm ? .55 : .3) ? 1 : 0, e.x, e.z, w, d, 3.2 * Math.floor(rnd(7, beach ? 24 : hcm ? 26 : 14)), a, 4, true, true);
+    else if (bd === 'old') villa(e.x, e.z, w, d, 8, a, 4, Math.floor(s)); else W.row(e.x, e.z, w, d, a, 4, fl, 2);
   }
   // các dãy phía sau
-  if (!map.real) for (let i = 0; i < 1500; i++) { const x = rnd(-460, 700), z = rnd(-760, 760), [p, hi] = map.block(x, z); if (rnd() > p) continue; const tall = rnd() < hi, w = tall ? rnd(17, 27) : 16, d = tall ? w * rnd(.7, 1) : 13, nr = nearestRoad(x, z).e; if (map.natural(x, z) < 3 || nr < w * .75 + (dl ? 8 : 14) || nr > 175 || !put(x, z, w * .72)) continue; const a = rnd() < .5 ? 0 : Math.PI / 2; if (dl) { const y = ground(x, z) - .4; add(4, x, z, 13, 9, 8, a, y); gable(x, z, 13, 9, a, y + 8, 3.6, i % 2 ? '#a4512e' : '#7d3a28'); } else add(tall ? (rnd() < .6 ? 1 : 0) : low[i % low.length], x, z, w, d, tall ? 3.2 * Math.floor(rnd(12, 38)) : 16, a, 3.5); }
-  const mats = [0, 1, 2, 3, 4].map(i => { const t = A.tex['fac' + i], n = A.tex[`fac${i}n`]; if (!t) return new T.MeshLambertMaterial(); for (const q of [t, n]) if (q) { q.wrapS = q.wrapT = T.RepeatWrapping; q.anisotropy = 4; } return new T.MeshLambertMaterial({ map: t, ...(md.win && n ? { emissiveMap: n, emissive: '#ffffff', emissiveIntensity: md.win } : {}) }); });
-  for (const [k, b] of cells) { const g = new T.BufferGeometry(); set(g, b.p, b.n, b.uv); const m = new T.Mesh(g, mats[+k[0]]); m.castShadow = m.receiveShadow = true; root.add(m); }
-  const rfm = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }); for (const roof of roofs.values()) { const g = new T.BufferGeometry(); set(g, roof.p, roof.n, undefined, roof.k); root.add(new T.Mesh(g, rfm)); }
+  if (!map.real) for (let i = 0; i < 1500; i++) { const x = rnd(-460, 700), z = rnd(-760, 760), [p, hi] = map.block(x, z); if (rnd() > p) continue; const tall = rnd() < hi, w = tall ? rnd(17, 27) : 16, d = tall ? w * rnd(.7, 1) : 13, nr = nearestRoad(x, z).e; if (map.natural(x, z) < 3 || nr < w * .75 + (dl ? 8 : 14) || nr > 175 || !put(x, z, w * .72)) continue; const a = Math.floor(rnd(0, 4)) * Math.PI / 2; if (dl) villa(x, z, 13, 9, 8, a, ground(x, z) - .4, i); else if (tall) W.block(rnd() < .6 ? 1 : 0, x, z, w, d, 3.2 * Math.floor(rnd(12, 38)), a, 3.5); else W.row(x, z, w, d, a, 3.5, fl, nr < 50 ? 1 : 0); }
+  sidewalks(W);
+  const glow = (n: string, k = 1) => { const t = A.tex[n], e = A.tex[n + 'n']; if (!t) return new T.MeshLambertMaterial(); for (const q of [t, e]) if (q) { q.wrapS = q.wrapT = T.RepeatWrapping; q.anisotropy = 4; } return new T.MeshLambertMaterial({ map: t, vertexColors: true, ...(md.win && e ? { emissiveMap: e, emissive: '#ffffff', emissiveIntensity: md.win * k } : {}) }); };
+  const st = canvasTex(1024, 1024, c => W.signs(c)), pv = canvasTex(512, 512, c => W.paving(c)), mats = Object.fromEntries(NAMES.map(n => [n, n === 'sign' ? new T.MeshLambertMaterial({ map: st, vertexColors: true, ...(md.win ? { emissiveMap: st, emissive: '#ffffff', emissiveIntensity: md.win * .8 } : {}) }) : n === 'pave' ? new T.MeshLambertMaterial({ map: pv, vertexColors: true }) : n === 'plain' ? new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }) : glow(n, n === 'shop' ? .6 : 1)])) as any;
+  for (const [m, r] of W.build(root, mats)) lod.push({ m, x: 0, z: 0, r });   // bake.ts chỉ đọc tầm vẽ r
+}
+/** Miệng đường nhánh: chỗ đó không có vỉa hè, nhà hay lan can. */
+let mouths = new Map<number, number>();
+const mouth = (s: number, sd: number) => ((mouths.get(Math.floor(((s % main.length) + main.length) % main.length / 4)) ?? 0) & (sd > 0 ? 1 : 2)) > 0;
+function findMouths() { mouths = new Map(); for (const st of map.real?.streets ?? []) for (const [x, z] of [st.p[0], st.p[st.p.length - 1]]) { const r = nearestRoad(x, z); if (r.p !== main || r.e > 9) continue; const d = main.project(x, z).d, n = Math.ceil((st.w + 1.4) / 4); for (let k = -n; k <= n; k++) { const i = Math.floor((((r.s + k * 4) % main.length) + main.length) % main.length / 4); mouths.set(i, (mouths.get(i) ?? 0) | (d > 0 ? 1 : 2)); } } }
+/** Phố có vỉa hè: khu dân cư, không nằm trên cầu, trong hầm, cạnh nước hay chỗ nhập đường. */
+const street = (s: number, sd: number) => { const z = ZI[zoneAt(s)]; if (!z.city && !z.build || onBridge(s) || inTunnel(s) || inTunnel(s + 40) || inTunnel(s - 40)) return false; const q = main.at(s), e = main.at(s, sd * (q.hw + 3)); return natural(e.x, e.z) > 3 && !overBridge(e.x, e.z) && !insideOther(main, e.x, e.z, 6) && !bridges.some(b => b.on === undefined && s > b.a - 26 && s < b.b + 26); };
+/** Vỉa hè lát gạch, xe máy, bàn ghế, cột và dây điện dọc đường. */
+function sidewalks(W: Town) {
+  W.fine = true; const w0 = .5, w1 = 5.3, hill = base() === 'dl', far = W.city === 'hv';
+  for (const sd of [-1, 1]) {
+    for (let s = 0; s < main.length; s += 4) { if (!street(s, sd) || !street(s + 4, sd) || mouth(s, sd)) continue; const a = main.at(s, sd * (main.at(s).hw + w0)), b = main.at(s, sd * (main.at(s).hw + w1)), t = main.at(s + 4), c = main.at(s + 4, sd * (t.hw + w1)), d = main.at(s + 4, sd * (t.hw + w0)), P = (q: { x: number; y: number; z: number }, k = .17): [number, number, number] => [q.x, q.y + k, q.z], u = s / 4;
+      W.fine = false; sd > 0 ? W.quad('pave', P(a), P(b), P(c), P(d), '#ffffff', 0, u, 1.2, u + 1, 1, [0, 1, 0]) : W.quad('pave', P(b), P(a), P(d), P(c), '#ffffff', 1.2, u, 0, u + 1, 1, [0, 1, 0]);
+      if (hill) { const k: [number, number, number] = [b.x, b.y - 2, b.z], l: [number, number, number] = [c.x, c.y - 2, c.z]; W.quad('plain', k, l, P(c), P(b), '#8d877c'); }
+      W.fine = true; const q = main.at(s), ry = Math.atan2(-q.tz, q.tx) + (sd > 0 ? Math.PI : 0), at = (o: number, e = 0) => main.at(s + e, sd * (q.hw + o)), t0 = rnd();
+      if (far) continue; if (t0 < (W.city === 'hcm' ? .2 : .13)) { const n = Math.floor(rnd(2, 5)); for (let i = 0; i < n; i++) { const e = at(3.7 + rnd(-.15, .15), i * .8); W.moto(e.x, e.z, ry + rnd(-.25, .25), e.y + .17); } } else if (t0 > .93) for (let i = 0; i < 2; i++) { const e = at(3.2 + rnd(-.5, .5), i * 2); W.stools(e.x, e.z, ry + rnd(0, 1), e.y + .17); }
+    }
+  }
+  // cột điện chỉ chạy một bên đường, đổi bên theo từng đoạn phố
+  let last: [number, number, number] | null = null, k = 0; for (let s = 12; s < main.length - 30; s += 33, k++) { const sd = Math.floor(s / 900) % 2 ? 1 : -1; if (!street(s, sd) || mouth(s, sd) || far) { last = null; continue; } const q = main.at(s), e = main.at(s, sd * (q.hw + 1.7)); if (nearestRoad(e.x, e.z).e < 1.2) { last = null; continue; } const p: [number, number, number] = [e.x, e.y, e.z]; W.pole(e.x, e.z, Math.atan2(-q.tz, q.tx) + Math.PI / 2, e.y, k % 5 === 2); if (last && Math.hypot(last[0] - p[0], last[2] - p[2]) < 42) W.wires(last, p); last = p; if (s % 900 > 860) last = null; }
 }
 
 const glowTex = () => canvasTex(64, 64, x => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.18, '#ffffffb0'); g.addColorStop(.5, '#ffffff22'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); });
 function plants(root: T.Group, A: Assets, used: [number, number, number][]) {
   const clear = (x: number, z: number, r: number) => !near(used, x, z, r);
   const palms: any[] = [], posts: any[] = [];
-  for (let s = 0; s < main.length; s += 17) for (const sd of [-1, 1]) {
-    const q = main.at(s), e = main.at(s, sd * (q.hw + rnd(3, 4.2))); const zn = zoneAt(s); if (base() === 'dl' || overWater(e.x, e.z) || !ZI[zn].palm || onBridge(s) || inTunnel(s) || insideOther(main, e.x, e.z, 3) || !clear(e.x, e.z, .5)) continue; palms.push({ x: e.x, y: ground(e.x, e.z), z: e.z, r: rnd(0, 6.3), s: rnd(.85, 1.15) });
+  const T_ = map.kinds.map(() => [] as any[]), H = [13, 11, 15, 14, 10, 11], alley: any[] = [];
+  for (let s = 0; s < main.length; s += 14) for (const sd of [-1, 1]) {
+    const q = main.at(s), zn = zoneAt(s), city = street(s, sd), palmy = !city || zn === 'biển' || (zn === 'ven sông' && base() !== 'hcm') || map.id === 'dn', e = main.at(s, sd * (q.hw + (city ? 2.2 : rnd(3, 4.2)))); if (base() === 'dl' || overWater(e.x, e.z) || !ZI[zn].palm || onBridge(s) || inTunnel(s) || insideOther(main, e.x, e.z, 3) || mouth(s, sd) || !clear(e.x, e.z, .5)) continue;
+    if (palmy) { if (map.real && s % 28) continue; palms.push({ x: e.x, y: ground(e.x, e.z), z: e.z, r: rnd(0, 6.3), s: rnd(.85, 1.15) }); } else if (rnd() < (base() === 'hcm' ? .7 : .5)) alley.push({ x: e.x, y: e.y - .1, z: e.z, r: rnd(0, 3.1), s: (base() === 'hcm' ? 15 : 9) * rnd(.8, 1.2), c: new T.Color().setHSL(.27, .2, rnd(.56, .74)) });
   }
   const ct = base() === 'ct'; if (ct || map.id === 'dn') for (let i = 0; i < (map.real ? 2200 : ct ? 520 : 170); i++) { let x = rnd(470, 552), z = rnd(-300, 300); if (ct) { const s = rnd(0, main.length); if (zoneAt(s) !== 'vườn dừa') continue; const q = main.at(s, (rnd() < .5 ? -1 : 1) * rnd(13, 60)); x = q.x; z = q.z; } if (nearestRoad(x, z).e < 3.4 || ground(x, z) < 1.4 || !clear(x, z, 1)) continue; palms.push({ x, y: ground(x, z), z, r: rnd(0, 6.3), s: rnd(.8, 1.25) }); }
-  const T_ = map.kinds.map(() => [] as any[]), H = [13, 11, 15, 14, 10, 11]; const vista = map.real && base() === 'hv'; for (let i = 0, W = main.length + (lead?.length ?? 0), tries = map.real ? W * .8 : 9000; i < tries; i++) {
-    let x = 0, z = 0; if (map.real) { const s = rnd(0, W), d = rnd() < .5 ? -1 : 1, q = s < main.length ? main.at(s, d * (12 + 150 * rnd() ** 1.7)) : lead!.at(s - main.length, d * rnd(12, 150)); x = q.x; z = q.z; } else { x = rnd(-470, 710); z = rnd(-1000, 800); }
+  T_[0].push(...alley); const vista = map.real && base() === 'hv'; for (let i = 0, W = main.length, tries = map.real ? W * .8 : 9000; i < tries; i++) {
+    let x = 0, z = 0; if (map.real) { const s = rnd(0, W), d = rnd() < .5 ? -1 : 1, q = main.at(s, d * (12 + 150 * rnd() ** 1.7)); x = q.x; z = q.z; } else { x = rnd(-470, 710); z = rnd(-1000, 800); }
     if (vista) { const p = main.project(x, z), g = map.natural(x, z), y = main.y[p.i]; if (Math.abs(p.d) < 90 && g < y - 2 && g > y - 26 && rnd() < .9) continue; }   // đèo: phát quang phía vực để nhìn thấy biển
-    const nr = nearestRoad(x, z).e; if (nr > 199 || nr < 4.5 || rnd() > map.trees(x, z) * (nr > 90 ? .3 : nr > 40 ? .75 : 1)) continue; const y = ground(x, z); if (y < 3 || !clear(x, z, 3)) continue; const k = Math.floor(rnd(0, map.kinds.length)); T_[k].push({ x, y: y - .3, z, r: rnd(0, 3.1), s: H[map.kinds[k]] * rnd(.8, 1.3), c: new T.Color().setHSL(.2 + rnd(0, .1), .12, rnd(.78, 1)) });
+    const nr = nearestRoad(x, z).e; if (nr > 199 || nr < 4.5 || rnd() > map.trees(x, z) * (nr > 90 ? .3 : nr > 40 ? .75 : 1)) continue; const y = ground(x, z); if (y < 3 || !clear(x, z, 3)) continue; const k = Math.floor(rnd(0, map.kinds.length)); T_[k].push({ x, y: y - .3, z, r: rnd(0, 3.1), s: H[map.kinds[k]] * rnd(.8, 1.3), c: map.real ? new T.Color().setHSL(.22 + rnd(0, .1), .2, rnd(.52, .8)) : new T.Color().setHSL(.2 + rnd(0, .1), .12, rnd(.78, 1)) });
   }
-  for (const path of lead ? [main, lead] : [main]) for (let i = 0, s = 20; s < path.length; s += 42, i++) { const sd = i % 2 ? 1 : -1, q = path.at(s), e = path.at(s, sd * (q.hw + 1.3)); if (overBridge(e.x, e.z) || path === main && inTunnel(s) || onBridge(s, path)?.gold || insideOther(path, e.x, e.z, 2)) continue; posts.push({ x: e.x, y: e.y - .3, z: e.z, r: Math.atan2(sd * q.tx, sd * q.tz), s: 1 }); }
+  // bụi rậm, hàng rào hoa sát lề ở đoạn không có vỉa hè
+  if (map.real) { const bush = base() === 'dl' ? 4 : 0, kb = Math.max(0, map.kinds.indexOf(bush)), dense = base() === 'hv' ? .62 : .42; for (let s = 0; s < main.length; s += 4) for (const sd of [-1, 1]) { if (rnd() > dense || street(s, sd) || onBridge(s) || inTunnel(s) || mouth(s, sd)) continue; const flower = bush === 4 && Math.sin(s / 60 + sd) > .2, e = main.at(s, sd * (main.at(s).hw + (flower ? rnd(1.8, 3) : 2.4 + 13 * rnd() ** 1.8))), y = ground(e.x, e.z); if (y < 2.6 || nearestRoad(e.x, e.z).e < 1.6 || !clear(e.x, e.z, .6)) continue; if (bush === 4 && !flower) T_[Math.max(0, map.kinds.indexOf(2))].push({ x: e.x, y: y - .5, z: e.z, r: rnd(0, 3.1), s: rnd(2, 4), c: new T.Color('#cfd6bf') }); else T_[kb].push({ x: e.x, y: y - (flower ? .5 : .9), z: e.z, r: rnd(0, 3.1), s: flower ? rnd(1.7, 2.4) : rnd(2.4, 5.2), c: flower ? new T.Color(['#ffffff', '#c9d4ff', '#ffd9ee'][Math.floor(s / 90) % 3]) : new T.Color().setHSL(.26, .24, rnd(.42, .68)) }); } }
+  for (const path of [main]) for (let i = 0, s = 20; s < path.length; s += 42, i++) { const sd = i % 2 ? 1 : -1, q = path.at(s), e = path.at(s, sd * (q.hw + 1.3)); if (overBridge(e.x, e.z) || path === main && inTunnel(s) || onBridge(s, path)?.gold || insideOther(path, e.x, e.z, 2)) continue; posts.push({ x: e.x, y: e.y - .3, z: e.z, r: Math.atan2(sd * q.tx, sd * q.tz), s: 1 }); }
   const vc = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }), P = (n: string) => merged(A.props.getObjectByName(n)!);
   scatter(root, P('palm'), vc, palms, true, 110, 300); scatter(root, P('post'), vc, posts, true, 160, 300);
   // cây rừng: 2 tấm ảnh chéo nhau, pháp tuyến hướng lên để sáng đều
@@ -385,7 +412,7 @@ function signs(root: T.Group) {
   const neon = [new T.Color(3.4, .5, 5), new T.Color(.4, 2.6, 5)].map(color => new T.MeshBasicMaterial({ color }));
   for (const rp of ramps) { const q = rp.path.at(rp.s0 + rp.len, rp.d), F = new T.Group(), gm = neon[rp.spin ? 0 : 1], w = rp.w / 2 + .5, H = 8.5; for (const [bx, by, sx, sy] of [[-w, H / 2, .16, H], [w, H / 2, .16, H], [0, H, w * 2 + .16, .16]]) { const m = new T.Mesh(new T.BoxGeometry(sx, sy, .16), gm); m.position.set(bx, by, 0); F.add(m); } F.position.set(q.x, q.y, q.z); F.rotation.y = Math.atan2(-q.tx, -q.tz); root.add(F); }
   // cổng xuất phát
-  for (const [gp, gs] of lead ? [[main, START], [lead, from]] as [Path, number][] : [[main, START]] as [Path, number][]) {
+  for (const [gp, gs] of [[main, START]] as [Path, number][]) {
   const q = gp.at(gs), G = new T.Group(), red = new T.MeshStandardMaterial({ color: '#c4231d', roughness: .4 });
   for (const x of [-10.6, 10.6]) { const m = new T.Mesh(new T.BoxGeometry(.9, 9, .9), red); m.position.set(x, 4.5, 0); m.castShadow = true; G.add(m); }
   const t = canvasTex(1024, 128, c => { c.fillStyle = '#c4231d'; c.fillRect(0, 0, 1024, 128); c.fillStyle = '#ffd23d'; c.font = 'italic 800 96px Saira,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(map.banner, 512, 70); }), b = new T.Mesh(new T.BoxGeometry(22, 2.6, .8), [red, red, red, red, ...[0, 1].map(() => new T.MeshStandardMaterial({ map: t, emissive: '#fff', emissiveMap: t, emissiveIntensity: .4 }))]); b.position.y = 8.6; b.castShadow = true; G.add(b);
@@ -431,7 +458,7 @@ export function buildWorld(S: T.Group, A: Assets, mood: Mood) {
   const rt = A.tex.road; rt.wrapT = T.RepeatWrapping; rt.anisotropy = 8;
   // độ ướt: vệt bánh xe và vũng loang bóng hơn phần còn lại
   const wet = canvasTex(256, 512, c => { c.fillStyle = 'rgb(128,118,128)'; c.fillRect(0, 0, 256, 512); c.filter = 'blur(9px)'; for (let i = 0; i < 46; i++) { const x = Math.random() * 256, y = Math.random() * 512, v = 26 + Math.random() * 60 | 0; c.fillStyle = `rgba(128,${v},128,.8)`; for (const o of [-512, 0, 512]) { c.beginPath(); c.ellipse(x, y + o, 8 + Math.random() * 22, 26 + Math.random() * 60, 0, 0, 7); c.fill(); } } for (const x of [36, 74, 112, 146, 184, 222]) { c.fillStyle = 'rgba(128,52,128,.45)'; c.fillRect(x - 7, -20, 14, 560); } c.filter = 'none'; const im = c.getImageData(0, 0, 256, 512); for (let i = 0; i < im.data.length; i += 4) { const k = (Math.random() - .5) * 26; im.data[i] = 128 + (Math.random() - .5) * 200; im.data[i + 1] = clamp(im.data[i + 1] + k, 0, 255); im.data[i + 2] = 128 + (Math.random() - .5) * 200; } c.putImageData(im, 0, 0); }, false); wet.anisotropy = 8;
-  const tar = slick(rt, wet, md); road(root, main, tar, 0); if (lead) road(root, lead, tar, -.04); if (map.real) { sideStreets(root); plates(root); }
+  const tar = slick(rt, wet, md); road(root, main, tar, 0); if (map.real) { sideStreets(root); plates(root); }
   const dirt = canvasTex(256, 1024, c => { c.fillStyle = '#8d6b45'; c.fillRect(0, 0, 256, 1024); for (let i = 0; i < 16000; i++) { const v = Math.random(); c.fillStyle = v < .5 ? 'rgba(90,62,36,.35)' : 'rgba(190,155,110,.3)'; c.fillRect(Math.random() * 256, Math.random() * 1024, 1 + Math.random() * 4, 2 + Math.random() * 14); } c.fillStyle = 'rgba(60,40,22,.35)'; for (const x of [66, 158]) c.fillRect(x, 0, 32, 1024); });
   const dm = new T.MeshLambertMaterial({ map: dirt }), sandM = new T.MeshLambertMaterial({ map: dirt, color: '#ffe2ae', emissive: '#6b5230', emissiveIntensity: .5 }); cuts.forEach((c, i) => road(root, c, forks[i].wide ? tar : map.id === 'dn' && i === 1 ? sandM : dm, -.05));
   const rm = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }); paths.forEach(p => rails(root, p, rm)); rampMesh(root); trims(root); const padT = padMesh(root);
@@ -446,7 +473,7 @@ export function buildWorld(S: T.Group, A: Assets, mood: Mood) {
     if (gm) { const m = (gm as T.MeshStandardMaterial).clone(); m.color.set('#fff'); m.vertexColors = true; for (const b of Object.values(gold)) if (b.ix.length) { const g = new T.BufferGeometry(); set(g, b.p, b.n, undefined, b.k); g.setIndex(b.ix); const q = new T.Mesh(g, m); q.castShadow = q.receiveShadow = true; root.add(q); } }
     const pier = new T.MeshLambertMaterial({ color: '#a8a39a' }); for (let z = 170; z > -230; z -= 80) { const m = new T.Mesh(new T.BoxGeometry(34, 9, 4), pier); m.position.set(-9, 2, z); root.add(m); }
   }
-  const used: [number, number, number][] = []; if (map.id === 'dn') { sights(root, A, used); buildings(root, A, used); } else { buildings(root, A, used); sights(root, A, used); } plants(root, A, used); signs(root);
+  findMouths(); const used: [number, number, number][] = []; if (map.id === 'dn') { sights(root, A, used); buildings(root, A, used); } else { buildings(root, A, used); sights(root, A, used); } plants(root, A, used); signs(root);
   // bình nitro
   const gem = (() => { const a = new T.CapsuleGeometry(.34, .8, 3, 10), b = new T.TorusGeometry(.85, .06, 5, 22), P: number[] = [], K: number[] = [], X: number[] = []; a.rotateZ(.4); for (const [g, c] of [[a, [.1, .75, 1.7]], [b, [.6, 2.6, 4.5]]] as const) { const o = P.length / 3, q = g.attributes.position; for (let i = 0; i < q.count; i++) { P.push(q.getX(i), q.getY(i), q.getZ(i)); const f = g === a ? .7 + .5 * g.attributes.normal.getY(i) : 1; K.push(c[0] * f, c[1] * f, c[2] * f); } for (let i = 0; i < g.index!.count; i++) X.push(o + g.index!.getX(i)); } const g = new T.BufferGeometry(); set(g, P, undefined, undefined, K); g.setIndex(X); return g; })();
   const cm = new T.InstancedMesh(gem, new T.MeshBasicMaterial({ vertexColors: true }), bottles.length), cM = new T.Matrix4(), cY = new T.Matrix4(); cm.frustumCulled = false;

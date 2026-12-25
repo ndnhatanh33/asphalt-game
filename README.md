@@ -18,7 +18,8 @@ npm run build    # xuất ra dist/
 - `tools/blender/`, `tools/art/`, `tools/sound/`: script tạo xe, cây, mặt tiền nhà, bầu trời, âm thanh. Nguồn và giấy phép: `CREDITS.md`.
 
 ## Đường thật và mẫu xe
-- `src/geo.ts` (tự sinh, đừng sửa tay) + `src/real.ts`: 5 tuyến dựng theo OpenStreetMap: Đà Nẵng, TP. Hồ Chí Minh, Cần Thơ, Đà Lạt, đèo Hải Vân. Cần Thơ có đoạn dẫn `lead` qua cầu Cần Thơ, chạy một lần rồi nhập vào vòng kín.
+- `src/geo.ts` (tự sinh, đừng sửa tay) + `src/real.ts`: 5 tuyến dựng theo OpenStreetMap: Đà Nẵng, TP. Hồ Chí Minh, Cần Thơ, Đà Lạt, đèo Hải Vân. Cần Thơ là vòng kín chui dưới gầm cầu Cần Thơ; cây cầu (`view` trong track.ts) chỉ để ngắm, không chạy lên được, nhịp chính đặt gần bờ hơn ngoài đời khoảng 700 m cho dễ thấy.
+- `src/town.ts`: phố xá. Mỗi căn nhà ống có bề rộng, số tầng, màu, ban công, biển hiệu riêng theo thành phố (bảng `LOOK`); vỉa hè, cột và dây điện, xe máy, bàn ghế nhựa. Ảnh mặt tiền vẽ bằng `tools/art/street.py`, biển hiệu vẽ ngay trên máy lúc tải màn.
 - Thật: tuyến đường, tên đường, sông hồ, mặt bằng nhà có trên bản đồ, độ cao. Không thật: mặt tiền nhà, nhà chèn vào chỗ bản đồ thiếu, và đoạn nối về của đèo Hải Vân (trong game ghi "Đoạn nối tự dựng").
 - Sinh lại: trong `tools/geo` chạy `get.py`, `route.py`, `build.py <dn|hv|hcm|ct|dl>`, `ts.py` (cần pyarrow, shapely, numpy, scipy, pillow).
 - `src/cars.ts`: 5 mẫu xe dựng bằng công thức, mẫu 0 là `car.glb`. Mẫu xe chỉ khác hình dáng, không khác sức mạnh.

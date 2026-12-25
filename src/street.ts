@@ -1,6 +1,6 @@
 // Đồ vật húc văng được và xe cộ trên đường. Toán thuần, không phụ thuộc Three.js.
 import { ZI } from './maps.ts';
-import { main, cuts, paths, lead, join, zoneOn, START, ramps, pads, rampHeight, tunnels, clamp, smooth, type Path } from './track.ts';
+import { main, cuts, paths, zoneOn, START, ramps, pads, rampHeight, tunnels, clamp, smooth, type Path } from './track.ts';
 import type { Car } from './car.ts';
 
 export type Kind = 'cone' | 'barrel' | 'crate' | 'barrier' | 'umb' | 'stall' | 'moto';
@@ -23,8 +23,8 @@ export class Street {
       const h = Math.atan2(q.tx, -q.tz) + dh; this.things.push({ ...body, k, x: q.x, y: q.y + up, z: q.z, h, floor: q.y, home: [q.x, q.y + up, q.z, h], r: RAD[k] });
     };
     // thưa và có chủ đích: mỗi cụm chỉ chiếm một bên đường, luôn còn lối tránh
-    for (const path of paths) for (let s = 90; s < path.length - 60; s += path === main || path === lead ? R(120, 210) : R(60, 95)) {
-      const z = zoneOn(path, s), i = ZI[z], q = path.at(s), hw = q.hw, sd = R() < .5 ? -1 : 1, d = path === main || path === lead ? sd * R(2.6, hw - 2.6) : R(-2.2, 2.2), t = R(), box: Kind = i.green ? 'crate' : 'barrel';
+    for (const path of paths) for (let s = 90; s < path.length - 60; s += path === main ? R(120, 210) : R(60, 95)) {
+      const z = zoneOn(path, s), i = ZI[z], q = path.at(s), hw = q.hw, sd = R() < .5 ? -1 : 1, d = path === main ? sd * R(2.6, hw - 2.6) : R(-2.2, 2.2), t = R(), box: Kind = i.green ? 'crate' : 'barrel';
       if (path === main && (Math.abs(q.curv) > .012 || Math.abs(((s - START + path.length * 1.5) % path.length) - path.length / 2) < 90)) continue;   // chừa cua gắt và vạch xuất phát
       if (i.city && t < .35) { for (let k = 0; k < 4; k++) put(path, 'moto', s + k * 1.1, sd * (hw - 1.7), sd * 1.3); }
       else if ((i.city || z === 'chợ nổi') && t < .6) for (let k = 0; k < 2; k++) put(path, k ? 'crate' : 'stall', s + k * 2.6, sd * (hw - 1.5), Math.PI / 2);
@@ -70,7 +70,7 @@ export class Street {
         }
       }
     }
-    const p = car.path === main ? car.p : car.path === lead ? { s: join, i: Math.round(join / main.ds) } : main.project(car.x, car.z, this.hint, 50); this.hint = p.i; const L = main.length;
+    const p = car.path === main ? car.p : main.project(car.x, car.z, this.hint, 50); this.hint = p.i; const L = main.length;
     for (let vi = 0; vi < this.vehs.length; vi++) {
       const v = this.vehs[vi]; if (v.fly && this.fixed) { if (v.fly < 3.2) this.fly(v, dt, v.fly > .6 ? .75 : 0); else { v.fly += dt; const g = Math.abs((this.homes[vi] + v.v * this.T - p.s + L * 1.5) % L - L / 2); if (g > 220 && (v.x - car.x) ** 2 + (v.z - car.z) ** 2 > 2e4) this.hold(v, vi); } continue; }
       if (v.fly) { this.fly(v, dt, v.fly > .6 ? .75 : 0); if (v.fly > 3.2) this.spawn(v, p.s, this.rnd(360, 520)); continue; }

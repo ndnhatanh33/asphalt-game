@@ -52,8 +52,9 @@ for id in MODE:
         for i in range(1,len(A)):
             if np.hypot(*(A[i]-A[keep_[-1]]))>1: keep_.append(i)
         A=A[keep_]; A=A[np.r_[0,np.cumsum(np.hypot(*np.diff(A,axis=0).T))]>250]; s_=np.r_[0,np.cumsum(np.hypot(*np.diff(A,axis=0).T))]; m_=int(s_[-1]/D); t_=np.arange(m_+1)*s_[-1]/m_; LD=np.c_[np.interp(t_,s_,A[:,0]),np.interp(t_,s_,A[:,1])]
-        # nhập vào vòng kín: từ chỗ hai tim đường bắt đầu sát nhau thì đi tiếp theo vòng
-        dl_=np.array([np.hypot(*(Q-p).T).min() for p in LD]); e=next(i for i in range(len(LD)) if dl_[i:].max()<24); j=int(np.hypot(*(Q-LD[e]).T).argmin()); LD=np.vstack([LD[:e-6],Q[(j+4+np.arange(26))%n]]); s_=np.r_[0,np.cumsum(np.hypot(*np.diff(LD,axis=0).T))]; m_=int(s_[-1]/D); t_=np.arange(m_+1)*s_[-1]/m_; LD=np.c_[np.interp(t_,s_,LD[:,0]),np.interp(t_,s_,LD[:,1])]
+        # dừng ở chỗ mặt cầu bắt đầu tách khỏi quốc lộ mà vòng đua đang chạy
+        dl_=np.array([np.hypot(*(Q-p).T).min() for p in LD]); cr_=int(np.argmax(dl_<9)); e=next(i for i in range(cr_+30,len(LD)) if dl_[i:].max()<27)
+        LD=LD[:e+1]
         E_=LD[-14:].copy(); LD=np.c_[gf(LD[:,0],7,mode='nearest'),gf(LD[:,1],7,mode='nearest')]; 
         for _ in range(300):
             d1=LD[2:-2]-LD[:-4]; d2=LD[4:]-LD[2:-2]; h_=np.arctan2(d2[:,1],d2[:,0])-np.arctan2(d1[:,1],d1[:,0]); kk=np.r_[0,0,np.abs(np.arctan2(np.sin(h_),np.cos(h_)))/(2*D),0,0]; kk[-16:]=0; w=np.clip((kk-1/28)*90,0,1)
@@ -146,6 +147,7 @@ for id in MODE:
         nmr=(q[1] if q else None)
         if nmr and nmr!=last and (not st or (IDX[i-1]-st[-1][0])%n*D>90): st.append([IDX[i-1],nmr]); last=nmr
     ln=[((st[(i+1)%len(st)][0]-a)%n)*D for i,(a,_) in enumerate(st)]; st=[[a*D,b.replace('Đường dẫn Vinhomes Làng Vân','Đường ven biển Làng Vân').replace('Đường ','').replace('Tháng','tháng')] for (a,b),l in zip(st,ln) if l>=120]; st.sort(); st=[q for i,q in enumerate(st) if i==0 or q[1]!=st[i-1][1]]
+    if id=='ct': st+= [[3800,'ven sông Cần Thơ'],[5200,'ven sông Hậu'],[6470,'dưới cầu Cần Thơ']]; st.sort()   # đường không tên trên bản đồ, chỉ ghi vị trí
     if id=='hv':   # ghi rõ đoạn không có thật
         a_,b_=[int(np.hypot(*(Q-np.array(f(l))).T).argmin())*D for l in (LINK[0],LINK[-1])]; st.append([a_,'Đoạn nối tự dựng']); st.append([b_,'ven biển Làng Vân']); st=[q for q in st if not(q[1]=='ven biển Làng Vân' and q[0]!=b_)]; st.sort(); print('nối',a_,b_)
     zz=[]; inr=lambda i,a,l:((i-a)%n)<=l
@@ -186,7 +188,8 @@ for id in MODE:
     out[id]['r']=b64(np.array(ra,'<i2')); print('đường nhánh',len(RD),len(ra)*2)
     if LD is not None:
         wl=np.array([sdq(p) for p in LD]); wr=runs(wl>0); print('nước dưới đường dẫn',[(a*D,l*D) for a,l in wr]); a,l=max(wr,key=lambda t:t[1]); mid=a+l/2; i_=np.arange(len(LD))
-        yl=BASE[id]+36*np.clip(1-np.abs(i_-mid)*D/1150,0,1)**.0*np.clip((1230-np.abs(i_-mid)*D)/1000,0,1); yl=gf(yl,30,mode='nearest'); 
+        mid=cr_-720/D; E=len(LD)*D; X=i_*D-mid*D   # nhịp chính ngoài đời ở tận nhánh sông bên kia cồn Ấu; kéo về gần bờ Cần Thơ 550 m để từ đường đua nhìn rõ
+        yl=BASE[id]+36*np.where(X>0,np.clip((E-mid*D-X)/(E-mid*D-290),0,1),np.clip((1900+X)/1100,0,1)); yl=gf(yl,20,mode='nearest')
         # hai đầu cầu
         up=np.flatnonzero(yl>BASE[id]+2.2); LC=np.c_[LD[:,0]-(x0+x1)/2,yl,LD[:,1]-(z0+z1)/2][np.r_[np.arange(0,len(LD)-2,3),len(LD)-1]]; out[id]['l']=b64(np.round(LC*6).astype('<i2')); out[id]['lb']=[int(up[0]*D),int(up[-1]*D),int(mid*D)]; print('cầu',out[id]['lb'],'cao',yl.max(),'dốc',np.abs(np.diff(yl)/D).max())
     json.dump({'near':ubr,'water':sdr},open(f'z_{id}.json','w'))

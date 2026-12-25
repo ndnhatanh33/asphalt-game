@@ -1,6 +1,6 @@
 // Công trình riêng của TP.HCM, Cần Thơ, Đà Lạt, dựng bằng khối cơ bản có màu theo đỉnh.
 import * as T from 'three';
-import { map, main, lead, zone, bridges, type Path } from './track.ts';
+import { map, main, view, zone, bridges, type Path } from './track.ts';
 import { LAKE, saigon } from './maps.ts';
 import type { Mood } from './mood.ts';
 
@@ -8,12 +8,12 @@ import type { Mood } from './mood.ts';
 export class Kit {
   private cells = new Map<string, { p: number[]; n: number[]; k: number[]; ix: number[] }>(); private M = new T.Matrix4(); private N = new T.Matrix3(); private v = new T.Vector3(); private c = new T.Color(); size = 0;
   /** Gốc tọa độ, dùng chung giữa bộ khối thường và bộ khối sáng. */
-  constructor(private at = new T.Matrix4()) {}
+  constructor(private at = new T.Matrix4(), private cell = 230) {}
   /** Đặt gốc tọa độ cho các khối tiếp theo. */
   origin(x: number, y: number, z: number, r = 0, s = 1) { this.at.compose(new T.Vector3(x, y, z), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), r), new T.Vector3(s, s, s)); return this; }
   add(g: T.BufferGeometry, x: number, y: number, z: number, col: string, rx = 0, ry = 0, rz = 0, gain = 1) {
     this.M.compose(this.v.set(x, y, z).clone(), new T.Quaternion().setFromEuler(new T.Euler(rx, ry, rz)), new T.Vector3(1, 1, 1)).premultiply(this.at); this.N.getNormalMatrix(this.M); this.c.set(col).multiplyScalar(gain);
-    const e = this.M.elements, key = Math.floor(e[12] / 230) + ',' + Math.floor(e[14] / 230), o = this.cells.get(key) ?? this.cells.set(key, { p: [], n: [], k: [], ix: [] }).get(key)!, b0 = o.p.length / 3, P = g.attributes.position, O = g.attributes.normal; this.size++;
+    const e = this.M.elements, key = Math.floor(e[12] / this.cell) + ',' + Math.floor(e[14] / this.cell), o = this.cells.get(key) ?? this.cells.set(key, { p: [], n: [], k: [], ix: [] }).get(key)!, b0 = o.p.length / 3, P = g.attributes.position, O = g.attributes.normal; this.size++;
     if (g.index) for (let i = 0; i < g.index.count; i++) o.ix.push(b0 + g.index.getX(i)); else for (let i = 0; i < P.count; i++) o.ix.push(b0 + i);
     for (let i = 0; i < P.count; i++) { this.v.fromBufferAttribute(P, i).applyMatrix4(this.M); o.p.push(this.v.x, this.v.y, this.v.z); this.v.fromBufferAttribute(O, i).applyMatrix3(this.N).normalize(); o.n.push(this.v.x, this.v.y, this.v.z); o.k.push(this.c.r, this.c.g, this.c.b); } return this;
   }
@@ -34,7 +34,7 @@ function stay(K: Kit, L: Kit, s0: number, H: number, span: number, col: string, 
   const main = main_, q = main.at(s0), w = q.hw + 1.6, ry = Math.atan2(-q.tx, -q.tz), f = (d: number, y: number, a = 0): [number, number, number] => [q.x - q.tz * d + q.tx * a, q.y + y, q.z + q.tx * d + q.tz * a];
   for (const sd of [-1, 1]) { K.bar(f(sd * (w + 1.4 * k), -24 * k), f(sd * (w + .6), 12), 1.7 * k, col, 6); K.bar(f(sd * (w + .6), 12), f(sd * 1.6, H * .72, lean * .7), 1.35 * k, col, 6); }
   K.bar(f(0, H * .68, lean * .66), f(0, H, lean), 1.9 * k, col, 6); K.bar(f(-w - .6, 11), f(w + .6, 11), 1, col, 6);
-  for (const dir of [-1, 1]) for (let i = 1, N = k > 1 ? 20 : 9; i <= N; i++) for (const sd of [-1, 1]) { const e = main.at(s0 + dir * i * span / N, sd * w), y = H * (.7 + .28 * i / N); K.bar([e.x, e.y + .8, e.z], f(sd * .5, y, lean * y / H), .1 * (k > 1 ? 1.6 : 1), wire, 3); }
+  for (const dir of [-1, 1]) for (let i = 1, N = k > 1 ? 20 : 9; i <= N; i++) for (const sd of [-1, 1]) { const e = main.at(s0 + dir * i * span / N, sd * w), y = H * (.7 + .28 * i / N); K.bar([e.x, e.y + .8, e.z], f(sd * .5, y, lean * y / H), .1 * (k > 1 ? 3.4 : 1), wire, 3); }
   for (const sd of [-1, 1]) for (let i = 0; i < 9; i++) { const a = f(sd * (w + .6 - i * (w - 1) / 9 * 1), 12 + i * (H * .72 - 12) / 9, lean * .08 * i); L.box(a[0], a[1], a[2], .5, 1.6, .5, i % 2 ? '#35b8ff' : '#ffb63a', ry, 2.6); }
 }
 
@@ -71,7 +71,7 @@ export function landmarks(c: Ctx) {
       // chừa khoảng trống hình quạt từ mặt đường tới công trình để chạy ngang là thấy
       const m = main.project(p[0], p[1]); if (Math.abs(m.d) < 190) for (const o of [-60, -30, 0, 30, 60]) { const q = main.at(m.s + o), D = Math.hypot(q.x - p[0], q.z - p[1]), e = q.hw + 7; for (let t = e; t < D - 8; t += 12) keep(p[0] + (q.x - p[0]) * (1 - t / D), p[1] + (q.z - p[1]) * (1 - t / D), 7); } };
     /** Rải thuyền quanh một điểm trên mặt nước, chừa trụ cầu. */
-    const boats = (cx: number, cz: number, R: number, n: number, deep: number, f: (x: number, z: number, i: number) => void, gap = 9) => { for (let i = 0, m = 0; i < n * 14 && m < n; i++) { const a = rnd(0, 6.283), r = R * Math.sqrt(rnd()), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r; if (wet(x, z) < deep || c.road(x, z) < 11 || lead && Math.abs(lead.project(x, z).d) < 16 || used.some(u => (u[0] - x) ** 2 + (u[1] - z) ** 2 < (u[2] + gap) ** 2)) continue; keep(x, z, gap * .6); f(x, z, m++); } };
+    const boats = (cx: number, cz: number, R: number, n: number, deep: number, f: (x: number, z: number, i: number) => void, gap = 9) => { for (let i = 0, m = 0; i < n * 14 && m < n; i++) { const a = rnd(0, 6.283), r = R * Math.sqrt(rnd()), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r; if (wet(x, z) < deep || c.road(x, z) < 11 || view && Math.abs(view.project(x, z).d) < 16 || used.some(u => (u[0] - x) ** 2 + (u[1] - z) ** 2 < (u[2] + gap) ** 2)) continue; keep(x, z, gap * .6); f(x, z, m++); } };
     const piers = (p: Path, a: number, b: number, step: number, r: number) => { for (let s = a; s < b; s += step) { const q = p.at(s); if (q.y > 3) for (const d of [-4, 4]) { const e = p.at(s, d); K.cyl(e.x, -9, e.z, r, r, q.y + 7.4, '#b9b6ac', 8); } } };
     for (const b of bridges) if (!b.on) piers(main, b.a + 22, b.b - 12, 36, 1.3);
     if (map.base === 'hcm') {
@@ -84,10 +84,17 @@ export function landmarks(c: Ctx) {
       for (const x of [-1000, -500, 500]) boats(x, -60, 300, 7, 26, (x, z, i) => i % 3 ? tauSong(x, z, Math.PI / 2 + rnd(-.3, .3)) : tauNhaHang(x, z, Math.PI / 2 + rnd(-.2, .2)), 28);
       for (let s = 2600; s < 7000; s += 260) { const q = main.at(s, 250); boats(q.x, q.z, 150, 5, 40, (x, z, i) => tauCa(x, z, i % 3 === 0, i * 3), 12); }
     } else if (map.base === 'ct') {
-      const B = bridges[bridges.length - 1], mid = map.real.leadBridge[2]; for (const e of [-1, 1]) stay(K, L, mid + e * 275, 118, 262, '#e9e6dc', '#ffcf4a', 0, lead!, 2.5); piers(lead!, B.a + 30, mid - 300, 40, 1.9); piers(lead!, mid + 300, B.b - 20, 40, 1.9);
+      // bờ sông Hậu để trống thành công viên, chạy dọc đường luôn thấy cầu
+      for (let s = 4550; s < 6660; s += 12) for (let d = 13; d < 230; d += 16) { const q = main.at(s, -d); if (c.road(q.x, q.z) > 3) keep(q.x, q.z, 9); }
+      // cầu Cần Thơ: gom riêng, không cắt theo tầm vẽ và ít chìm vào sương để từ bến Ninh Kiều đã thấy
+      const mid = map.real.leadBridge[2], VK = new Kit(new T.Matrix4(), 1e6), p = view!; for (const e of [-1, 1]) stay(VK, VK, mid + e * 275, 122, 262, '#e4e0d4', '#f0b93a', 0, p, 2.6);
+      for (let s = 0; s < p.length - 1; s += 40) { const L_ = Math.min(40, p.length - s), a = p.at(s), q = p.at(s + L_ / 2), c = p.at(s + L_), ry = Math.atan2(-q.tx, -q.tz), rx = Math.atan2(c.y - a.y, L_); const deck = (d: number, y: number, w: number, h: number, col: string) => { const e = p.at(s + L_ / 2, d); VK.add(new T.BoxGeometry(w, h, L_ + .3).rotateX(rx), e.x, (a.y + c.y) / 2 + y, e.z, col, 0, ry); }; deck(0, -1.3, 24, 2.4, '#cfcabd'); deck(0, .02, 21, .3, '#6a6b6e'); for (const e of [-1, 1]) deck(e * 11.6, .7, .5, 1.3, '#f1eee4'); deck(0, .5, .6, .9, '#d9d5c9'); if (s % 80 === 0 && a.y > 6) for (const e of [-9.8, 9.8]) { const t = p.at(s, e); VK.cyl(t.x, t.y, t.z, .1, .16, 9, '#b9bdc0', 4); } }
+      for (let s = 20; s < p.length; s += 42) { if (Math.abs(s - mid) < 300) continue; const q = p.at(s); if (q.y < 7 || c.road(q.x, q.z) < 12) continue; const ry = Math.atan2(-q.tx, -q.tz); for (const e of [-6, 6]) { const t = p.at(s, e); VK.cyl(t.x, -6, t.z, 1.3, 1.5, q.y + 3.4, '#c2bcae', 8); } VK.box(q.x, q.y - 4, q.z, 17, 1.7, 2.8, '#c9c3b5', ry); }
+      for (let s = 2600; s < p.length; s += 14) { const q = p.at(s); keep(q.x, q.z, 15); }
+      { const m = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }); m.onBeforeCompile = o => { o.fragmentShader = o.fragmentShader.replace('#include <fog_fragment>', 'gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,min(.5,smoothstep(300.,2600.,vFogDepth)*.62));'); }; for (const q of VK.meshes(m, false)) { q.userData.keep = true; q.name = 'cauCanTho'; c.root.add(q); } }
       put('nhaLong', nhaLong); boats(P.nhaLong[0] + 130, P.nhaLong[1], 420, 9, 24, (x, z) => tauNhaHang(x, z, rnd(-.5, .5)), 34);
       const cr = bridges.find(b => b.b - b.a > 600 && !b.on)!; for (const d of [-150, 150]) { const q = main.at((cr.a + cr.b) / 2, d); boats(q.x, q.z, 190, 46, 9, (x, z, i) => ghe(x, z, Math.atan2(q.tz, -q.tx) + rnd(-.4, .4), i), 6.5); }
-      { const q = lead!.at(mid, 260), g = lead!.at(mid, -260); for (const e of [q, g]) boats(e.x, e.z, 330, 9, 30, (x, z, i) => i % 2 ? tauSong(x, z, rnd(0, 6)) : tauCa(x, z, true, i * 3), 30); }
+      { const q = view!.at(mid, 260), g = view!.at(mid, -260), n = view!.at(2580, -300), o = main.at(3700, -200); for (const e of [q, g, n, o]) boats(e.x, e.z, 330, 9, 30, (x, z, i) => i % 2 ? tauSong(x, z, rnd(0, 6)) : tauCa(x, z, true, i * 3), 30); }
     } else if (map.base === 'dl') {
       put('lamVien', (x, z) => { daQuy(x, z); atiso(x + 34, z + 26); K.box(x + 14, ground(x, z) - .3, z + 10, 92, .5, 62, '#c9bca6'); }); put('ga', ga); put('conGa', conGa); put('cho', (x, z, r) => cho(x, z, r, 56, 38, '#efe6d2', '#8c3f2c')); { const p = main.project(P.thuyTa[0], P.thuyTa[1]); for (let d = 26; d < 110; d += 6) { const q = main.at(p.s, d * (Math.sign(p.d) || 1)); if (wet(q.x, q.z) > 12) { thuyTa(q.x, q.z, face(q.x, q.z)); keep(q.x, q.z, 15); break; } } }
       boats(-300, 420, 700, 22, 16, (x, z) => thienNga(x, z), 12);
