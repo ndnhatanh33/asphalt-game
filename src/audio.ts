@@ -84,6 +84,10 @@ export class Audio {
     if (e === 'launch' || e === 'rocket') { const n = e === 'rocket' ? 3 : 1; for (let i = 0; i < n; i++) this.burst(.9, 'bandpass', 500, .7 / Math.sqrt(n), .7, 5, t + i * .07, S, .03); this.tone('sawtooth', 130, 52, .5, .22, t, S); }
     if (e === 'throw') { this.tone('sine', 300, 900, .3, .22, t, S); this.burst(.25, 'bandpass', 900, .3, 1.2, 2, t, S, .02); }
     if (e === 'splash' || e === 'trap') { this.burst(.5, 'lowpass', 1700, .9, .7, .25, t, S); for (let i = 0; i < 4; i++) this.tone('sine', 420 + i * 130, 760 + i * 170, .1, .13, t + .06 + i * .06, S); }
+    if (e === 'wave') { this.tone('sine', 210, 30, .7, .9, t, S); this.burst(.6, 'bandpass', 420, .8, .7, 9, t, S); this.tone('sawtooth', 900, 90, .35, .1, t, S); }
+    if (e === 'glide') { this.burst(1.2, 'bandpass', 420, .8, .8, 5, t, S, .15); [523, 784, 1047].forEach((f, i) => this.tone('triangle', f, f * 1.02, .4, .13, t + i * .08, S)); }
+    if (e === 'burn') { this.burst(.7, 'bandpass', 700, .7, .8, .4, t, S, .02); }
+    if (e === 'fell') { this.tone('sine', 700, 60, .8, .3, t, S); hit(.6, .7); }
     if (e === 'slip') { this.tone('sine', 1150, 260, .75, .2, t, S); this.tone('triangle', 900, 210, .75, .1, t, S); }
     if (e === 'ufo') for (let i = 0; i < 6; i++) this.tone('sine', i % 2 ? 940 : 620, i % 2 ? 620 : 940, .16, .15, t + i * .15, S);
     if (e === 'magnet') { this.tone('sawtooth', 90, 340, .9, .12, t, S, .1); this.tone('square', 180, 700, .9, .05, t, S, .1); }

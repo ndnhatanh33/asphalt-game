@@ -8,7 +8,7 @@ import type { Race, Link } from './race.ts';
 export interface PeerLike { peer: string; sameTab: boolean; presence: Readonly<Record<string, unknown>> }
 export interface RoomLike { presence(p: Record<string, unknown>): Promise<void>; peers(): readonly PeerLike[]; connected(): boolean; /** đang nối bằng đường nào */ via?(): string }
 export interface Cfg { map: string; mood: string; mode: number; level: number; laps: number; bots: number }
-export type NetEv = ['f', number, string] | ['r', number, number] | ['x', string, number, number, string];
+export type NetEv = ['f', number, string] | ['r', number, number] | ['x', string, number, number, string] | /** biến đường: chỗ, giờ đua, xe kích hoạt */ ['c', number, number, number] | /** sóng xung kích: xe, sức, x, z */ ['w', number, number, number, number];
 export type Phase = 0 | 1 | 2 | 3;   // 0 rảnh, 1 trong phòng chờ, 2 đang tải đường, 3 đang đua
 interface Msg { u: string; n: string; /** mẫu xe, màu */ v: [number, number]; p: Phase; g: string; h: number; to: string; k: number; c: Cfg | null; r: boolean; s: number; t: number; e: [number, number]; a: number; q: [number, number, ...unknown[]][]; x: number[][] }
 /** Hệ số giờ mô phỏng / giờ thật. */
@@ -34,7 +34,7 @@ export class Puppet {
     const a = this.a; if (!a) return; const age = clamp((now - this.at) / 1000 * PACE, 0, 1.3), was = { x: c.x + Math.sin(c.course) * c.v * dt, y: c.y, z: c.z - Math.cos(c.course) * c.v * dt, h: c.course };
     let path: Path = paths[a[1]], s = a[2] + a[4] * Math.cos(a[5]) * age, d = a[3] + a[4] * Math.sin(a[5]) * Math.min(age, .18), base = main;
     if (!path.closed && s > path.length - 2) { const e = path.at(path.length - 2, 0), over = s - path.length + 2; path = base; const p = main.project(e.x, e.z); s = p.s + over; d = clamp(p.d, -4, 4); }
-    const hw = path.at(s).hw - 1.1; d = clamp(d, -hw, hw); const q = path.at(s, d), ss = path.closed ? ((s % path.length) + path.length) % path.length : s, g = (a[12] & 1) === 1, y = g ? q.y + rampHeight(path, ss, d).h : Math.max(q.y, q.y + a[8] + a[9] * age - .5 * G * age * age), h = Math.atan2(q.tx, -q.tz) + a[5];
+    const hw = path.at(s).hw - 1.1; d = clamp(d, -hw, hw); const q = path.at(s, d), ss = path.closed ? ((s % path.length) + path.length) % path.length : s, g = (a[12] & 1) === 1, y = path.kind === 'sky' ? q.y + a[8] : g ? q.y + rampHeight(path, ss, d).h : Math.max(q.y, q.y + a[8] + a[9] * age - .5 * G * age * age), h = Math.atan2(q.tx, -q.tz) + a[5];
     if (this.fresh) { this.fresh = false; const x = was.x - q.x, z = was.z - q.z; if (soft && x * x + z * z < 900) { this.ex = x; this.ey = was.y - y; this.ez = z; this.eh = wrapAngle(was.h - h); } else this.ex = this.ey = this.ez = this.eh = 0; }
     const k = Math.exp(-dt * 7); this.ex *= k; this.ey *= Math.exp(-dt * 14); this.ez *= k; this.eh *= k;
     c.path = path; c.x = q.x + this.ex; c.z = q.z + this.ez; c.y = y + this.ey; c.p = path.project(c.x, c.z, path.idx(Math.round(ss / path.ds))); if (Math.abs(this.ex) + Math.abs(this.ez) > 6) c.p = path.project(c.x, c.z);
@@ -47,7 +47,7 @@ const str = (v: unknown, n: number) => typeof v === 'string' ? v.replace(/[\u000
 function parse(v: unknown, maps: string[], moods: string[]): Msg | null {
   const m = v as Record<string, any>; if (!m || typeof m !== 'object' || !str(m.u, 24)) return null; const c = m.c;
   return { u: str(m.u, 24), v: Array.isArray(m.v) ? [num(m.v[0], 0, 30) | 0, num(m.v[1], 0, 30) | 0] : [0, 0], n: str(m.n, 14) || 'Người chơi', p: (num(m.p, 0, 3) | 0) as Phase, g: str(m.g, 24), h: num(m.h, -1, 1), to: str(m.to, 24), k: num(m.k), r: m.r === true, s: num(m.s), t: num(m.t), e: Array.isArray(m.e) ? [num(m.e[0]), num(m.e[1])] : [0, 0], a: num(m.a),
-    c: c && maps.includes(c.map) && moods.includes(c.mood) ? { map: c.map, mood: c.mood, mode: num(c.mode, 0, 2) === 2 ? 2 : 0, level: num(c.level, 0, 2) | 0, laps: num(c.laps, 1, 3) | 0, bots: num(c.bots, 0, 4) | 0 } : null,
+    c: c && maps.includes(c.map) && moods.includes(c.mood) ? { map: c.map, mood: c.mood, mode: [0, 2, 3].includes(c.mode) ? c.mode : 0, level: num(c.level, 0, 2) | 0, laps: num(c.laps, 1, 3) | 0, bots: num(c.bots, 0, 4) | 0 } : null,
     q: Array.isArray(m.q) ? m.q.filter((e: any) => Array.isArray(e) && Number.isFinite(e[0]) && Number.isFinite(e[1])).slice(0, 24) : [], x: Array.isArray(m.x) ? m.x.filter(okCar).slice(0, 6) : [] };
 }
 export interface Saved { u: string; g: string; h: number; to: string; pn: string; k: number; s: number; c: Cfg; t: number }

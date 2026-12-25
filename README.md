@@ -43,6 +43,7 @@ Hai máy nói chuyện qua tính năng `room` của trang artifact trên claude.
 - `waves` trong `src/maps.ts` tạo đoạn gập ghềnh; đừng đặt ngay trước ngã ba vì xe có thể đang bay khi cần rẽ.
 - `edge()` trong `src/car.ts` coi mép dốc là vật cứng theo cả bề ngang xe.
 - `PACE` trong `src/main.ts` là tốc độ chung của cuộc đua (0,8).
+- Chế độ Biến hình: `src/wild.ts` tuyến sông và tuyến bay của từng màn, `src/chaos.ts` luật (đường biến đổi, sóng xung kích, vệt lửa; toán thuần, có test ở `test/chaos.test.ts`), `src/chaosview.ts` phần hình.
 - `src/arms.ts` là luật vũ khí, `src/armsview.ts` là phần hình.
 
 ## Mất kết nối card đồ họa

@@ -19,11 +19,11 @@ export class Street {
   constructor(n = 5) {
     const R = this.rnd, put = (path: Path, k: Kind, s: number, d: number, dh = 0, up = 0) => {
       const q = path.at(s, d); if (Math.abs(d) > q.hw - .5 || ramps.some(r => r.path === path && s > r.s0 - 26 && s < r.s0 + r.len + 14 && Math.abs(d - r.d) < r.w / 2 + 1.6) || pads.some(r => r.path === path && s > r.s0 - 30 && s < r.s0 + r.len + 25 && Math.abs(d - r.d) < r.w / 2 + 1.4)) return;
-      if (path === main && cuts.some(c => { const p = c.project(q.x, q.z); return p.s > 1 && p.s < c.length - 1 && Math.abs(p.d) < c.halfWidth(p.i); })) return;      // chừa cửa rẽ
+      if (path === main && cuts.some(c => { if (c.kind === 'sky') return false; const p = c.project(q.x, q.z); return p.s > 1 && p.s < c.length - 1 && Math.abs(p.d) < c.halfWidth(p.i); })) return;      // chừa cửa rẽ
       const h = Math.atan2(q.tx, -q.tz) + dh; this.things.push({ ...body, k, x: q.x, y: q.y + up, z: q.z, h, floor: q.y, home: [q.x, q.y + up, q.z, h], r: RAD[k] });
     };
     // thưa và có chủ đích: mỗi cụm chỉ chiếm một bên đường, luôn còn lối tránh
-    for (const path of paths) for (let s = 90; s < path.length - 60; s += path === main ? R(120, 210) : R(60, 95)) {
+    for (const path of paths) if (path.kind === 'road') for (let s = 90; s < path.length - 60; s += path === main ? R(120, 210) : R(60, 95)) {
       const z = zoneOn(path, s), i = ZI[z], q = path.at(s), hw = q.hw, sd = R() < .5 ? -1 : 1, d = path === main ? sd * R(2.6, hw - 2.6) : R(-2.2, 2.2), t = R(), box: Kind = i.green ? 'crate' : 'barrel';
       if (path === main && (Math.abs(q.curv) > .012 || Math.abs(((s - START + path.length * 1.5) % path.length) - path.length / 2) < 90)) continue;   // chừa cua gắt và vạch xuất phát
       if (i.city && t < .35) { for (let k = 0; k < 4; k++) put(path, 'moto', s + k * 1.1, sd * (hw - 1.7), sd * 1.3); }

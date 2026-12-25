@@ -79,3 +79,5 @@ ul{list-style:none;margin:0;padding:0;max-width:74ch;display:grid;gap:5px;font-s
 @media(orientation:portrait){nav{gap:0}nav button{padding:0 9px;font-size:15px;white-space:nowrap}}
 .logo{border-radius:22%;display:block;flex:none}header .logo{margin-right:-8px}
 @media(max-height:330px){#msg .logo{width:72px;height:72px}}
+/* chế độ Biến hình: nút năng lượng đầy dần từ dưới lên */
+#F.en{background:linear-gradient(0deg,#7a2bd0 var(--e,0%),#1408084d var(--e,0%))}#F.en.now{background:#8d35ea;box-shadow:0 0 0 3px #e2c4ff,0 0 26px #a44dff}

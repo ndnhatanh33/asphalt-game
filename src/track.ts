@@ -1,10 +1,11 @@
 // Đường đua: toán thuần, không phụ thuộc Three.js để chạy test và dùng lại ở server sau này.
 // Hệ trục: x sang phải, y lên, -z là hướng xuất phát. d > 0 là bên phải tim đường.
 import { MAPS, type MapDef, type MapId, type Zone } from './maps.ts';
+import { WILD } from './wild.ts';
 export type { Zone, MapId } from './maps.ts';
 export type Pt = [x: number, y: number, z: number];
 export interface Proj { i: number; s: number; d: number; y: number; tx: number; tz: number; slope: number; curv: number }
-export interface Ramp { path: Path; s0: number; len: number; d: number; w: number; h: number; spin: -1 | 0 | 1 }
+export interface Ramp { path: Path; s0: number; len: number; d: number; w: number; h: number; spin: -1 | 0 | 1; /** bệ phóng: đường trời sẽ bay vào */ sky?: Path; /** đống đất do núi lở */ mound?: boolean }
 
 /** Thảm tăng tốc trên mặt đường. */
 export interface Pad { path: Path; s0: number; len: number; d: number; w: number }
@@ -39,7 +40,7 @@ function catmull(p: Pt[], closed: boolean): Pt[] {
 
 export class Path {
   x: number[] = []; y: number[] = []; z: number[] = []; tx: number[] = []; tz: number[] = []; curv: number[] = []; hw: number[] = [];
-  n = 0; ds = STEP; length = 0; closed: boolean;
+  n = 0; ds = STEP; length = 0; closed: boolean; /** đường bộ, đường nước (ca nô) hay đường trời (tàu lượn) */ kind: 'road' | 'water' | 'sky' = 'road'; /** tốc độ thường trên đường nước, đường trời */ cruise = 0;
   constructor(ctrl: Pt[], closed: boolean, width: (x: number, z: number) => number) {
     this.closed = closed;
     const raw = catmull(ctrl, closed); if (closed) raw.push(raw[0]);
@@ -96,24 +97,31 @@ export let tunnels: { a: number; b: number; rock: boolean }[] = [];
 export let bridges: { a: number; b: number; gold: boolean; on?: Path }[] = [];
 /** Ngã ba: s..e là đoạn trên đường chính, side = nhánh rẽ sang bên nào (1 phải, -1 trái). */
 export let forks: { s: number; e: number; side: number; name: string; wide: boolean }[] = [];
+/** Vòng sáng trên đường trời: alt là cao hơn hay thấp hơn đường bay. */
+export let rings: { path: Path; s: number; d: number; alt: number }[] = [];
+/** Đường đang biến đổi (xem chaos.ts): đoạn ngập và đoạn sập trên đường chính. */
+export const live: { floods: { a: number; b: number; k: number }[]; pit: { a: number; b: number } | null } = { floods: [], pit: null };
+export const flooded = (s: number) => live.floods.some(f => f.k > .5 && s > f.a && s < f.b);
 let marks: [number, Zone][] = [];
-export function setMap(id: MapId) {
+/** wild: có thêm đường sông, đường trời của chế độ Biến hình. */
+export function setMap(id: MapId, wild = false) {
   const m = map = MAPS[id]; main = new Path(m.ctrl, true, m.width); const S = (p: [number, number]) => main.project(p[0], p[1]).s;
   // gập ghềnh: cộng thêm các gợn đồi trọn chu kỳ nên hai đầu vẫn liền mạch
   for (const [x0, z0, x1, z1, amp, len] of m.waves ?? []) { const a = S([x0, z0]), L = (S([x1, z1]) - a + main.length) % main.length, n = Math.max(1, Math.round(L / len)); for (let i = 0; i < main.n; i++) { const u = ((i * main.ds - a + main.length) % main.length) / L; if (u < 1) main.y[i] += amp * (.5 - .5 * Math.cos(u * n * 2 * Math.PI)); } }
   START = m.startS ?? S(m.start); marks = m.real ? m.real.zones.map(([s, z]) => [s, z] as [number, Zone]) : m.marks.map(([x, z, n], i) => [i ? S([x, z]) : 0, n]);
   tunnels = m.tunnels.map(t => ({ a: S(t.a), b: S(t.b), rock: !!t.rock })); bridges = m.bridges.map(t => ({ a: S(t.a), b: S(t.b), gold: !!t.gold }));
-  cuts = m.cuts.map(c => new Path(c, false, () => m.wide.includes(m.cuts.indexOf(c)) ? 7.4 : 5.5)); paths = [main, ...cuts]; view = m.real?.lead ? new Path(m.real.lead, false, () => 9.4) : null; streetsAt = m.real?.streetsAt ?? [];
-  for (const cut of cuts) for (let i = 0; i < cut.n; i++) { const p = main.project(cut.x[i], cut.z[i]); cut.y[i] = p.y + (cut.y[i] - p.y) * smooth(12, 34, Math.abs(p.d)); }   // độ cao khớp đường chính ở hai đầu
-  forks = cuts.map((c, i) => { const q = c.at(60); return { s: main.project(c.x[0], c.z[0]).s, e: main.project(c.x[c.n - 1], c.z[c.n - 1]).s, side: Math.sign(main.project(q.x, q.z).d) || 1, name: m.cutNames[i], wide: m.wide.includes(i) }; });
+  cuts = m.cuts.map(c => new Path(c, false, () => m.wide.includes(m.cuts.indexOf(c)) ? 7.4 : 5.5)); live.floods = []; live.pit = null; rings = []; const nc = cuts.length; if (wild) cuts.push(river(id), glide(id)); paths = [main, ...cuts]; view = m.real?.lead ? new Path(m.real.lead, false, () => 9.4) : null; streetsAt = m.real?.streetsAt ?? [];
+  for (const cut of cuts) if (cut.kind === 'road') for (let i = 0; i < cut.n; i++) { const p = main.project(cut.x[i], cut.z[i]); cut.y[i] = p.y + (cut.y[i] - p.y) * smooth(12, 34, Math.abs(p.d)); }   // độ cao khớp đường chính ở hai đầu
+  forks = cuts.map((c, i) => { const q = c.at(60); return { s: main.project(c.x[0], c.z[0]).s, e: main.project(c.x[c.n - 1], c.z[c.n - 1]).s, side: Math.sign(main.project(q.x, q.z).d) || 1, name: i < nc ? m.cutNames[i] : WILD[id].names[i - nc], wide: m.wide.includes(i) || i >= nc }; });
   ramps = m.ramps.map(([k, x, z, d, w, len, h, spin]) => ({ path: paths[k], s0: paths[k].project(x, z).s, len, d, w, h, spin: spin as -1 | 0 | 1 }));
   if (m.real) autoItems(); else if (!m.ramps.length) twistyRamps();
+  if (wild) { const sky = cuts[nc + 1], f = forks[nc + 1], a = WILD[id].sky[0]; ramps = ramps.filter(r => !(r.path === main && [f, forks[nc]].some(q => near(r.s0, q.s) < 110 || near(r.s0, q.e) < 90))); f.s = a; const hw = main.at(a).hw, sd = f.side; ramps.push({ path: main, s0: a, len: 16, d: sd * (hw - 3.7), w: 6, h: 3.6, spin: 0, sky }); }
   // thảm tăng tốc: đặt ở đoạn thẳng, xen kẽ trái, giữa, phải, tránh dốc và ngã ba
   pads = []; for (let s = START + 130, k = 0; s < START + main.length - 60; s += 10) {
     const w = s % main.length, dist = (a: number) => ((w - a + main.length * 1.5) % main.length) - main.length / 2; let ok = true; for (let e = -10; e <= (m.real ? 50 : 80); e += 10) if (Math.abs(main.at(s + e).curv) > .0075) ok = false;
     if (!ok || ramps.some(r => r.path === main && dist(r.s0) > -60 && dist(r.s0) < r.len + 45) || forks.some(f => Math.abs(dist(f.s) - 20) < 75 || Math.abs(dist(f.e)) < 60)) continue; pads.push({ path: main, s0: w, len: 11, d: [-.48, .48, 0][k++ % 3] * main.at(s).hw, w: 3.6 }); s += 250;
   }
-  cuts.forEach((c, i) => { if (forks[i].wide) for (const s of [c.length * .3, c.length * .8]) if (!ramps.some(r => r.path === c && s > r.s0 - 40 && s < r.s0 + r.len + 50)) pads.push({ path: c, s0: s, len: 11, d: 0, w: 3.6 }); });
+  cuts.forEach((c, i) => { if (forks[i].wide && c.kind === 'road') for (const s of [c.length * .3, c.length * .8]) if (!ramps.some(r => r.path === c && s > r.s0 - 40 && s < r.s0 + r.len + 50)) pads.push({ path: c, s0: s, len: 11, d: 0, w: 3.6 }); });
   bottles = m.real ? autoBottles() : !m.bottles.length ? apexBottles() : m.bottles.map(([i, x, z, d]) => { const path = paths[i], p = path.at(path.project(x, z).s, d); return { x: p.x, y: p.y + 1, z: p.z }; });
 }
 /** Màn đường thật: tự tìm đoạn thẳng để đặt dốc nhảy, cách đều nhau, luân phiên bên trái phải. */
@@ -132,7 +140,7 @@ function twistyRamps() {
 function apexBottles() {
   const o: typeof bottles = []; let last = START + 60; const put = (p: Path, s: number, d: number) => { const q = p.at(s, d); o.push({ x: q.x, y: q.y + 1, z: q.z }); };
   for (let s = START + 60; s < START + main.length - 60; s += 2) { const c = main.at(s).curv, a = Math.abs(c); if (a < .022 || a < Math.abs(main.at(s - 2).curv) || a < Math.abs(main.at(s + 2).curv) || s - last < 190) continue; put(main, s, Math.sign(c) * (main.at(s).hw - 3.4)); last = s; }
-  for (const c of cuts) put(c, c.length / 2, 0); return o;
+  for (const c of cuts) if (c.kind === 'road') put(c, c.length / 2, 0); return o;
 }
 function autoBottles() {
   const o: typeof bottles = []; let k = 0; const row = (p: Path, a: number, b: number) => { for (let s = a; s < b; s += 330, k++) { const q = p.at(s, [-4, 3, 0, 4, -3][k % 5]); if (ramps.some(r => r.path === p && s > r.s0 - 12 && s < r.s0 + r.len + 40)) continue; o.push({ x: q.x, y: q.y + 1, z: q.z }); } };
@@ -148,7 +156,25 @@ export const onBridge = (s: number, p: Path = main) => bridges.find(t => s > t.a
 /** Cầu Rồng là mô hình Blender riêng, có lan can riêng. */
 export const BRIDGE = { z0: 200, z1: -240, y: 8 };
 export const overBridge = (x: number, z: number) => (map.base ?? map.id) === 'dn' && Math.abs(x) < 14 && z < BRIDGE.z0 + 5 && z > BRIDGE.z1 - 5;
-export const others = (p: Path) => p === main ? cuts : [main];
+export const others = (p: Path) => p === main ? cuts.filter(c => c.kind !== 'sky') : p.kind === 'sky' ? [] : [main];
+const near = (a: number, b: number) => Math.abs(((a - b + main.length * 1.5) % main.length) - main.length / 2);
+/** Quãng đường quy về đường chính. Đường sông, đường trời cắt ngang phía trên hay phía dưới đường khác nên tính theo tỉ lệ, không chiếu. */
+export const along = (p: Path, s: number, x: number, z: number) => { if (p === main) return s; if (p.kind === 'road') return main.project(x, z).s; const f = forks[cuts.indexOf(p)], L = main.length; return (f.s + ((f.e - f.s + L) % L) * s / p.length) % L; };
+/** Đường sông: dốc xuống nước, chạy trên mặt nước rồi lên lại. */
+function river(id: MapId) {
+  const w = WILD[id].water, p = new Path(w.map(([x, z]) => [x, 0, z] as Pt), false, () => 9); p.kind = 'water'; const n = p.n, y0 = main.project(p.x[0], p.z[0]).y, y1 = main.project(p.x[n - 1], p.z[n - 1]).y, L = p.length;
+  for (let i = 0; i < n; i++) { const s = i * p.ds, r = L - s, h = s < L / 2 ? y0 : y1, u = Math.min(s, r), a = main.project(p.x[i], p.z[i]).y; p.y[i] = u < 34 ? a : -.35 + (h + .35) * (1 - smooth(34, 34 + clamp(h * 6, 36, L / 2 - 50), u)); }
+  p.smoothY(4); pace(p); return p;
+}
+/** Tốc độ thường: mọi ngả đi mất thời gian gần bằng nhau, hơn thua ở tay lái. */
+function pace(p: Path) { const a = main.project(p.x[0], p.z[0]).s, b = main.project(p.x[p.n - 1], p.z[p.n - 1]).s, L = main.length; p.cruise = clamp(p.length / ((b - a + L) % L) * (map.real ? 64 : 58) / .95, 42, 64); }
+/** Đường trời: rời bệ phóng, lượn qua mọi thứ rồi hạ xuống đúng hướng đường. */
+function glide(id: MapId) {
+  const [s0, s1] = WILD[id].sky, a = main.at(s0 + 16), c = main.at(s1), ch = Math.hypot(c.x - a.x, c.z - a.z) * 1.15, pts: Pt[] = []; for (let i = 0; i <= 24; i++) { const t = i / 24, h0 = 2 * t ** 3 - 3 * t * t + 1, h1 = t ** 3 - 2 * t * t + t, h2 = -2 * t ** 3 + 3 * t * t, h3 = t ** 3 - t * t; pts.push([h0 * a.x + h1 * ch * a.tx + h2 * c.x + h3 * ch * c.tx, 0, h0 * a.z + h1 * ch * a.tz + h2 * c.z + h3 * ch * c.tz]); }
+  const p = new Path(pts, false, () => 13), n = p.n, up = (t: number) => smooth(0, .3, t) * (1 - smooth(.5, 1, t)), lin = (t: number) => a.y + 3.6 + (c.y + 2.4 - a.y - 3.6) * smooth(.05, 1, t); p.kind = 'sky'; let B = 26;
+  for (let i = 0; i < n; i++) { const t = i / (n - 1); if (t > .12 && t < .82) B = Math.max(B, Math.min(150, (map.natural(p.x[i], p.z[i]) + 30 - lin(t)) / up(t))); } for (let i = 0; i < n; i++) { const t = i / (n - 1); p.y[i] = lin(t) + B * up(t); } p.smoothY(6);
+  for (let s = 110, k = 0; s < p.length - 90; s += 62, k++) rings.push({ path: p, s, d: 7 * Math.sin(k * 1.35), alt: [1, 1, -5, -5][k % 4] }); pace(p); return p;
+}
 
 /** Độ cao phần dốc tại (s,d), 0 nếu không có dốc. */
 export function rampHeight(path: Path, s: number, d: number): { h: number; ramp: Ramp | null } {
@@ -159,5 +185,5 @@ export function rampHeight(path: Path, s: number, d: number): { h: number; ramp:
   return { h: 0, ramp: null };
 }
 /** Mép đường này có đang nằm trong đường kia không (chỗ rẽ, chỗ nhập). */
-export const insideOther = (path: Path, x: number, z: number, margin: number) => others(path).some(o => { const p = o.project(x, z); return !(!o.closed && (p.s < 1 || p.s > o.length - 1)) && Math.abs(p.d) < o.halfWidth(p.i) + margin; });
+export const insideOther = (path: Path, x: number, z: number, margin: number) => others(path).some(o => { const p = o.project(x, z); if ((o.kind === 'water' || path.kind === 'water') && Math.abs((o === main ? path : main).project(x, z).y - p.y) > 3) return false; return !(!o.closed && (p.s < 1 || p.s > o.length - 1)) && Math.abs(p.d) < o.halfWidth(p.i) + margin; });
 setMap('dn');

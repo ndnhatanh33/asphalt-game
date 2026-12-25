@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8">
 <title>Đua xe Việt Nam</title>
-<meta name="claude:search" content="Game đua xe 3D kiểu arcade như Asphalt chạy trên trình duyệt điện thoại. Người chơi chọn đường đua Đà Nẵng, Đèo Hải Vân, TP. Hồ Chí Minh, Cần Thơ hoặc Đà Lạt, chọn trời sáng, hoàng hôn hay tối, đua với 1 tới 5 đối thủ máy hoặc chơi online 2 người, drift, nitro, bay dốc, dùng tên lửa, bom nước, vỏ chuối, nam châm, đĩa bay ở chế độ vũ khí, hạ gục xe khác, kiếm xu và nâng cấp xe trong garage.">
+<meta name="claude:search" content="Game đua xe 3D kiểu arcade như Asphalt chạy trên trình duyệt điện thoại. Người chơi chọn đường đua Đà Nẵng, Đèo Hải Vân, TP. Hồ Chí Minh, Cần Thơ hoặc Đà Lạt, chọn trời sáng, hoàng hôn hay tối, đua với 1 tới 5 đối thủ máy hoặc chơi online 2 người. Chế độ Biến hình: drift tạo sóng xung kích và vệt lửa, đường sập cầu, sạt lở, ngập nước, rồng phun lửa, xe thành ca nô và tàu lượn. Drift, nitro, bay dốc, dùng tên lửa, bom nước, vỏ chuối, nam châm, đĩa bay ở chế độ vũ khí, hạ gục xe khác, kiếm xu và nâng cấp xe trong garage.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="icon" type="image/png" href="./assets/logo.png"><link rel="apple-touch-icon" href="./assets/logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@0,500;0,700;1,800&display=swap">
@@ -40,9 +40,12 @@
       <div class="row"><button id="ctl"></button><button id="mus"></button><button id="sfx"></button><button id="q"></button><button id="bench">Đo máy</button></div>
       <textarea id="benchout" rows="8" readonly hidden aria-label="Kết quả đo máy"></textarea>
       <ul id="help">
-        <li class="pc"><b>Bàn phím</b> mũi tên trái phải để lái, Space để drift, N để nitro, M để bắn, Q để đổi món, Esc để tạm dừng.</li>
+        <li class="pc"><b>Bàn phím</b> mũi tên trái phải để lái, Space để drift, N để nitro, M để bắn hoặc biến đường, Q để đổi món, Esc để tạm dừng.</li>
         <li><b>◀ ▶</b> lái. Cả nửa trái màn hình đều nhận. Xe tự tăng ga. Biển vàng chữ U là sắp tới cua tay áo: giữ DRIFT sớm. Biển xanh là ngã ba, bám lề bên nào thì rẽ bên đó.</li>
         <li><b>DRIFT</b> bấm ngay trước cua gắt và bẻ lái theo cua: xe ghì bớt tốc, ôm gấp hơn và nạp nitro. Hết cua thì nhả để được đẩy vọt đi. Cua chữ S: giữ nút và bẻ hẳn sang bên kia. Đường thẳng không bẻ lái thì nút này là phanh, chạm đúp để xoay 360°.</li>
+        <li><b>Biến hình</b> là chế độ có đủ ba thứ dưới đây. <b>Drift là vũ khí:</b> drift càng lâu, càng sát tường thì tia lửa đổi cam, xanh, tím; nhả ra thành sóng xung kích hất xe bên cạnh. Drift dài còn để lại vệt lửa cho xe sau dính.</li>
+        <li><b>Đường biến đổi:</b> cầu sập, sạt lở, triều cường, ở Đà Nẵng có rồng phun lửa. Đường tự biến theo cuộc đua. Drift và bay qua vòng sáng sẽ nạp nút tia sét; đầy 100% thì bấm để làm đường biến đổi ngay trước mặt đối thủ.</li>
+        <li><b>Ba ngả đi:</b> bám lề có biển sông là lao xuống nước thành ca nô. Lên bệ BAY LÊN là thành tàu lượn: ◀ ▶ để nghiêng cánh, giữ DRIFT để bổ nhào, qua vòng sáng để vọt. Chạm đất lại thành xe.</li>
         <li><b>NITRO</b> chạm để tăng tốc. Chạm lần nữa lúc nút sáng xanh để có nitro hoàn hảo. Chạm đúp khi đầy bình để có nitro sốc.</li>
         <li><b>Va chạm</b> làm mất tốc độ và hỏng xe. Thanh đỏ đầy là nát xe. Muốn hạ gục xe khác thì phải nitro hai nấc trở lên, hoặc bay đè lên.</li>
         <li><b>Đua vũ khí</b> cán hộp ? để quay vật phẩm, chạm nút trên NITRO để dùng, chạm ô nhỏ ở góc nút để đổi món (giữ được 2 món). Khung ngắm hiện trên xe sắp bị bắn.</li>
