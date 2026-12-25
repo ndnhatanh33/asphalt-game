@@ -6,7 +6,7 @@ import { Car, G, type Boost } from './car.ts';
 import type { Race, Link } from './race.ts';
 
 export interface PeerLike { peer: string; sameTab: boolean; presence: Readonly<Record<string, unknown>> }
-export interface RoomLike { presence(p: Record<string, unknown>): Promise<void>; peers(): readonly PeerLike[]; connected(): boolean }
+export interface RoomLike { presence(p: Record<string, unknown>): Promise<void>; peers(): readonly PeerLike[]; connected(): boolean; /** đang nối bằng đường nào */ via?(): string }
 export interface Cfg { map: string; mood: string; mode: number; level: number; laps: number; bots: number }
 export type NetEv = ['f', number, string] | ['r', number, number] | ['x', string, number, number, string];
 export type Phase = 0 | 1 | 2 | 3;   // 0 rảnh, 1 trong phòng chờ, 2 đang tải đường, 3 đang đua

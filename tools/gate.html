@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8">
+<title>Đua xe Việt Nam</title>
+<meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#241016"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Đua xe VN">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="icon-192.png"><link rel="apple-touch-icon" href="icon-apple.png">
+<!--HEAD-->
+<style>
+#gate{position:fixed;inset:0;display:grid;place-content:safe center;justify-items:center;gap:14px;padding:16px;overflow:auto;background:#241016;color:#fff3e6;text-align:center}#gate img{width:112px;height:112px;border-radius:22%}
+#gate form{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}#gate label{flex:1 0 100%}#gate input{font:500 17px/1.2 Saira,system-ui,sans-serif;width:230px;min-height:50px;padding:0 14px;border-radius:12px;border:1px solid #fff5;background:#0006;color:inherit;-webkit-user-select:text;user-select:text}#gate button{min-height:50px;padding:0 28px;border-radius:12px}#gate p{margin:0;min-height:1.4em;color:#ffd23d}
+@media(max-height:330px){#gate{gap:8px}#gate img{width:64px;height:64px}}
+</style></head><body>
+<main id="gate"><img src="icon-192.png" alt=""><h1>Đua xe Việt Nam</h1><form id="gf"><label for="pw">Nhập mật khẩu để vào chơi</label><input id="pw" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required><button class="hot">Vào chơi</button></form><p id="gs" role="status"></p></main>
+<script type="module">
+// Toàn bộ mã game nằm trong game.bin, đã mã hóa bằng khóa sinh từ mật khẩu. Sai mật khẩu thì không giải mã được, không có gì để chạy.
+const $ = i => document.getElementById(i), enc = new TextEncoder(), S = crypto.subtle, SALT = enc.encode('dua-xe-viet-nam'), box = fetch('game.bin?v=__V__').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }); box.catch(() => {});
+const store = { get: () => { try { return localStorage.getItem('dx-key'); } catch { return null; } }, set: v => { try { v ? localStorage.setItem('dx-key', v) : localStorage.removeItem('dx-key'); } catch {} } };
+const master = async p => new Uint8Array(await S.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: SALT, iterations: 600000 }, await S.importKey('raw', enc.encode(p.normalize('NFC').trim()), 'PBKDF2', false, ['deriveBits']), 256));
+const sub = async (m, info) => new Uint8Array(await S.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: SALT, info: enc.encode(info) }, await S.importKey('raw', m, 'HKDF', false, ['deriveBits']), 256));
+const enter = async m => {
+  const b = new Uint8Array(await box), k = await S.importKey('raw', await sub(m, 'game'), 'AES-GCM', false, ['decrypt']); let g; try { g = JSON.parse(new TextDecoder().decode(await S.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, k, b.slice(12)))); } catch { return false; }
+  self.__room = { topic: [...(await sub(m, 'topic')).slice(0, 12)].map(v => v.toString(16).padStart(2, '0')).join(''), key: await sub(m, 'room') };
+  store.set(btoa(String.fromCharCode(...m))); document.body.innerHTML = g.html; await import(URL.createObjectURL(new Blob([g.js], { type: 'text/javascript' }))); return true;
+};
+const say = t => { const e = $('gs'); if (e) e.textContent = t; }, fail = e => { console.error(e); say('Không tải được game. Hãy kiểm tra mạng rồi tải lại trang.'); };
+$('gf').onsubmit = async e => { e.preventDefault(); const b = $('gf').querySelector('button'); b.disabled = true; say('Đang mở khóa'); try { if (!await enter(await master($('pw').value))) { say('Sai mật khẩu'); b.disabled = false; $('pw').select(); } } catch (x) { fail(x); b.disabled = false; } };
+const old = store.get(); if (old) { say('Đang vào game'); try { if (!await enter(Uint8Array.from(atob(old), c => c.charCodeAt(0)))) { store.set(''); say('Mật khẩu đã đổi, hãy nhập lại'); } } catch (x) { fail(x); } }
+</script></body></html>

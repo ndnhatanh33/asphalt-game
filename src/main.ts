@@ -8,6 +8,7 @@ import { Street, dim } from './street.ts';
 import { OUT, setLite, carMat } from './light.ts';
 import { Arms, ITEM, ITEMS, type Item } from './arms.ts';
 import { armsView } from './armsview.ts';
+import { p2pRoom } from './p2p.ts';
 import { Net, PACE, type Cfg, type NetEv, type RoomLike, type Saved } from './net.ts';
 import { Car, STOCK, PERFECT, steerFor, type Ev } from './car.ts';
 import { load, loadMap, buildWorld, streetView, rivalView, merged, release, drop, refill, makeEnv, cull } from './world.ts';
@@ -149,17 +150,17 @@ async function boot() {
   const note = (t: string) => { noteT = t; noteAt = performance.now(); if (run) popup(t); lobby(true); };
   /** Vẽ lại phòng chờ, chỉ khi có gì đổi để không cướp mất cú chạm đang bấm. */
   const lobby = (force = false) => {
-    if (tab !== 'net' || $('menu').hidden) return; const n = net, R0 = n && n.role < 0 ? n.rooms() : [], rj = !!n && n.role < 0 && !!back && n.canRejoin(back), nt = performance.now() - noteAt < 6000 ? noteT : '', ping = n?.mate && n.rtt ? Math.round(n.rtt / 20) * 20 : 0, k = JSON.stringify([!n, nerr, n?.role, n?.mate, n?.mateName, n?.cfg, n?.room.connected(), R0.map(r => [r.u, r.n, r.g, r.c]), rj, nt, ping, tm > 0 && busy]); if (!force && k === sig) return; sig = k;
+    if (tab !== 'net' || $('menu').hidden) return; const n = net, R0 = n && n.role < 0 ? n.rooms() : [], rj = !!n && n.role < 0 && !!back && n.canRejoin(back), nt = performance.now() - noteAt < 6000 ? noteT : '', ping = n?.mate && n.rtt ? Math.round(n.rtt / 20) * 20 : 0, k = JSON.stringify([!n, nerr, n?.role, n?.mate, n?.mateName, n?.cfg, n?.room.connected(), R0.map(r => [r.u, r.n, r.g, r.c]), rj, nt, ping, n?.room.via?.(), tm > 0 && busy]); if (!force && k === sig) return; sig = k;
     const box = $('nbox'), E = (tag: string, text: string, cls = '') => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; }, B = (text: string, f: () => void, hot = false) => { const b = E('button', text, hot ? 'hot' : '') as HTMLButtonElement; b.onclick = f; b.disabled = busy; return b; }, row = (...c: HTMLElement[]) => { const d = document.createElement('div'); d.className = 'row'; d.append(...c); return d; }, out: HTMLElement[] = [];
     if (nt) out.push(E('p', nt, 'nt'));
-    if (!n) out.push(E('p', nerr ? 'Trang này chưa vào được phòng chơi. Cả hai người cần mở game trên claude.ai khi đã đăng nhập, và người thứ hai phải được mời vào trang bằng nút Share.' : 'Đang kết nối phòng chơi'));
+    if (!n) out.push(E('p', nerr ? PAGES ? 'Trình duyệt này không mở được phòng chơi. Hãy cập nhật trình duyệt rồi thử lại.' : 'Trang này chưa vào được phòng chơi. Cả hai người cần mở game trên claude.ai khi đã đăng nhập, và người thứ hai phải được mời vào trang bằng nút Share.' : 'Đang kết nối phòng chơi'));
     else if (n.role < 0) {
-      if (!n.room.connected()) out.push(E('p', 'Mất kết nối, đang nối lại'));
+      if (!n.room.connected()) out.push(E('p', PAGES ? 'Đang nối phòng chơi' : 'Mất kết nối, đang nối lại'));
       if (rj) out.push(E('p', `Trận với ${back!.pn} vẫn đang chạy, máy đang lái thay bạn.`), row(B('Vào lại trận', rejoin, true)));
       for (const r of R0) { const d = document.createElement('div'); d.className = 'room'; const t = document.createElement('div'); t.append(E('b', 'Phòng của ' + r.n), E('span', cfgText(r.c!))); d.append(t, B('Vào', () => { sound(); full(); n.join(r); menu(); }, true)); out.push(d); }
       if (!R0.length) out.push(E('p', 'Chưa có phòng nào. Một người bấm Tạo phòng, phòng sẽ hiện ở máy kia sau vài giây.')); out.push(row(B('Tạo phòng', () => { sound(); n.host(cfgNow()); menu(); }, !R0.length && !rj)));
     } else {
-      out.push(E('h2', n.role ? 'Phòng của ' + n.mateName : n.mate ? n.mateName + ' đã vào phòng' : 'Đang chờ người thứ hai vào')); if (n.cfg) out.push(E('p', cfgText(n.role ? n.cfg : cfgNow()))); if (n.role) out.push(E('p', 'Chờ chủ phòng bấm Đua.')); if (ping) out.push(E('p', `Độ trễ đi về khoảng ${ping} ms`));
+      out.push(E('h2', n.role ? 'Phòng của ' + n.mateName : n.mate ? n.mateName + ' đã vào phòng' : 'Đang chờ người thứ hai vào')); if (n.cfg) out.push(E('p', cfgText(n.role ? n.cfg : cfgNow()))); if (n.role) out.push(E('p', 'Chờ chủ phòng bấm Đua.')); if (ping) out.push(E('p', `Độ trễ đi về khoảng ${ping} ms` + (n.room.via ? ', ' + n.room.via() : '')));
       const c: HTMLElement[] = []; if (!n.role && n.mate) c.push(B('Đua', launch, true)); if (!n.role) c.push(B('Đổi đường đua', () => { tab = 'race'; menu(); })); c.push(B(n.role ? 'Rời phòng' : 'Hủy phòng', () => { n.leave(); menu(); })); out.push(row(...c));
     }
     box.replaceChildren(...out);
@@ -190,7 +191,8 @@ async function boot() {
   setTimeout(async () => { try { const d = await (window as any).claude?.use?.('desktop'); if (!d?.app?.dock) return; const im = new Image(); im.src = './assets/logo.png'; await im.decode(); const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = c.height = 256; x.beginPath(); x.roundRect(8, 8, 240, 240, 54); x.clip(); x.drawImage(im, 8, 8, 240, 240); await d.app.dock.setIcon(c.toDataURL('image/png')); } catch (e) { console.warn('Không đặt được biểu tượng', e); } });
   const NI = $('nick') as HTMLInputElement, nick = () => NI.value.trim().slice(0, 14) || 'Người chơi'; NI.value = store.get('dn-nick') ?? ''; NI.oninput = () => { store.set('dn-nick', NI.value); if (net) net.nick = nick(); };
   // game chạy một mình bình thường; phòng chơi nối được lúc nào thì mục Chơi 2 người sáng lên lúc đó
-  setTimeout(async () => { try { const cl = (window as any).claude, r = cl?.use ? await cl.use('room') : null; if (r) plug(r); else if (location.hash === '#debug') plug((await import('./bc.ts')).bcRoom()); else nerr = true; } catch (e) { console.warn('Không vào được phòng chơi', e); nerr = true; } lobby(true); });
+  const PAGES = import.meta.env.MODE === 'pages', sec = (self as any).__room;
+  if (PAGES) p2pRoom(sec).then(plug).catch(e => { console.warn(e); nerr = true; lobby(true); }); else setTimeout(async () => { try { const cl = (window as any).claude, r = cl?.use ? await cl.use('room') : null; if (r) plug(r); else if (location.hash === '#debug') plug((await import('./bc.ts')).bcRoom()); else nerr = true; } catch (e) { console.warn('Không vào được phòng chơi', e); nerr = true; } lobby(true); });
   let busy = false, lost = false;
   const full = () => { if (matchMedia('(pointer:coarse)').matches && document.fullscreenEnabled && !document.fullscreenElement) $('stage').requestFullscreen().then(() => (screen.orientation as any)?.lock?.('landscape')).catch(() => {}); };
   const stop = () => { const o = online(); $('pt').textContent = o ? 'Trận vẫn đang chạy' : 'Tạm dừng'; $('ps').hidden = !o; $('again').hidden = o; $('home').textContent = o ? 'Bỏ cuộc' : 'Về menu'; if (o) { if ($('over').hidden) { clear(); show('paused'); } return; } run = false; ac_?.suspend().catch(() => {}); clear(); show('paused'); };

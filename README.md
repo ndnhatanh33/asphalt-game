@@ -43,3 +43,12 @@ Hai máy nói chuyện qua tính năng `room` của trang artifact trên claude.
 - `applyQ(true)` là hạ bậc giữa cuộc đua: chỉ đổi độ phân giải và tầm vẽ. Đừng đổi bóng, hậu kỳ hay `LITE` lúc đang chạy, vì mọi shader sẽ phải biên dịch lại.
 - Khi có `webglcontextlost`, cuộc đua không dừng: mô phỏng chạy tiếp và `auto()` lái hộ. Khi `webglcontextrestored`, cảnh vẫn còn trong RAM nên chỉ nạp lại lên card (`drop`, `refill`, `envMap`), khoảng nửa giây.
 - `dn-safe` trong localStorage giữ bậc khởi đầu an toàn sau khi bị ngắt. Chọn Đồ họa: đẹp nhất để xóa.
+
+## Bản GitHub Pages (có mật khẩu)
+
+- `.github/workflows/pages.yml` chạy khi nhánh `main` thay đổi: kiểm thử, dựng, rồi đưa lên Pages.
+- Mật khẩu lấy từ Actions secret `GAME_PASSWORD` (ít nhất 10 ký tự), không ghi trong repo. Mã game trên trang nằm trong `game.bin`, mã hóa AES-GCM bằng khóa sinh từ mật khẩu (PBKDF2). Hình, mô hình 3D và âm thanh không mã hóa.
+- Đổi mật khẩu: sửa secret rồi chạy lại workflow (Actions > Đưa game lên GitHub Pages > Run workflow). Mọi máy phải nhập lại.
+- Mật khẩu chỉ bảo vệ trang web. Repo đang công khai nên ai cũng đọc được mã nguồn trong repo.
+- Chơi 2 người (`src/p2p.ts`): hai máy tìm nhau qua máy chủ MQTT công cộng, rồi nối thẳng bằng WebRTC; không nối thẳng được thì đi tiếp qua MQTT. Tin nhắn qua MQTT mã hóa bằng khóa sinh từ mật khẩu.
+- Dựng thử tại máy: `GAME_PASSWORD='...' node tools/pages.mjs`, kết quả ở `site/`.
