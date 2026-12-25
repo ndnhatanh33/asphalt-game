@@ -32,7 +32,7 @@ async function boot() {
   const post = new Post(R);
 
   /* ---------- Xe ---------- */
-  const glow = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.3, '#ffffff70'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
+  const glow = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d', { willReadFrequently: true })!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.3, '#ffffff70'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
   const sprite = (c: string, w: number, h: number, o: number) => { const m = new T.Sprite(new T.SpriteMaterial({ map: glow, color: c, blending: T.AdditiveBlending, transparent: true, opacity: o, depthWrite: false, fog: false })); m.scale.set(w, h, 1); return m; };
   const me = new T.Group(), body = new T.Group(), model = A.car, wheels: T.Object3D[] = []; body.position.y = .55; model.position.y = -.55; model.updateMatrixWorld(true); body.add(model); me.add(body); me.rotation.order = 'YXZ'; S.add(me);
   let paint!: T.MeshPhysicalMaterial, gloss!: ReturnType<typeof glossy>;
@@ -97,14 +97,15 @@ async function boot() {
   /* ---------- Dựng màn đua ---------- */
   let envRT: T.WebGLRenderTarget | null = null, W: ReturnType<typeof buildWorld>, street: Street, race: Race, drawStreet: ReturnType<typeof streetView>, drawRivals: ReturnType<typeof rivalView>, md: Mood, holder: T.Group | null = null, built = '', arms: Arms | null = null; const guns = armsView(S);
   const RC = ['#f2a900', '#0c5fd0', '#e9edf0', '#1f9d55', '#7a2bd0'], wait = () => new Promise<void>(r => requestAnimationFrame(() => setTimeout(r)));
-  async function build() {
-    const key = save.map + save.mood; if (built === key) return; $('mt').textContent = MAPS[save.map].name; $('txt').textContent = 'Đang dựng đường đua'; $('msg').hidden = false; progress(holder ? .05 : .6); await wait();
-    md = mood(save.mood, save.map === 'dn'); await loadMap(A, MAPS[save.map], md, f => progress(.6 + f * .3)); progress(.92); await wait();
+  /** again: dựng lại đúng màn đang chạy sau khi mất kết nối card đồ họa, giữ nguyên cuộc đua. */
+  async function build(again = false) {
+    const key = again ? built : save.map + save.mood; if (built === key && !again) return; $('mt').textContent = again ? map.name : MAPS[save.map].name; $('txt').textContent = 'Đang dựng đường đua'; $('msg').hidden = false; progress(holder ? .05 : .6); await wait();
+    if (!again) md = mood(save.mood, save.map === 'dn'); await loadMap(A, again ? map : MAPS[save.map], md, f => progress(.6 + f * .3)); progress(.92); await wait();
     if (holder) { S.remove(holder); release(A, holder); }
-    setMap(save.map); built = key; holder = new T.Group(); S.add(holder);
+    if (!again) setMap(save.map); built = key; holder = new T.Group(); S.add(holder);
     const env = makeEnv(R, A, md); S.environment = env.texture; envRT?.dispose(); envRT = env; S.environmentIntensity = md.envI; S.fog = new T.Fog(md.fog, md.near, md.far); S.background = new T.Color(md.fog); R.toneMappingExposure = md.exp;
     sun.color.set(md.sunCol); sun.intensity = md.sunI; fill.color.set(md.skyCol); fill.groundColor.set(md.gndCol); beam.visible = md.lamp > .5; flare.material.opacity = md.flare; flare.visible = md.flare > 0;
-    W = buildWorld(holder, A, md); street = new Street(); drawStreet = streetView(holder, A, street); drawRivals = rivalView(holder, A, RC); minimap(); applyQ(); progress(1);
+    W = buildWorld(holder, A, md); if (!again) street = new Street(); drawStreet = streetView(holder, A, street); drawRivals = rivalView(holder, A, RC); minimap(); applyQ(); progress(1);
   }
   function grid() { tune(); street.reset(); race = new Race(car, save.mode === 1 ? 0 : 5, save.level, save.mode === 1 ? 99 : save.laps, street); arms = save.mode === 2 ? new Arms(race) : null; shoot = false; gunKey = '-'; final = false; car.best = 0; started = false; snap = true; ended = 0; combo = down = 0; trails.forEach(t => t.clear()); skids.clear(); }
 
@@ -131,11 +132,12 @@ async function boot() {
     $('ups').replaceChildren(...UP.map(([n], i) => { const l = save.up[i], b = document.createElement('button'), s = document.createElement('span'), p = document.createElement('i'), c = document.createElement('em'); s.textContent = n; for (let k = 0; k < MAXUP; k++) { const u = document.createElement('u'); if (k < l) u.className = 'f'; p.append(u); } c.textContent = l < MAXUP ? price(l).toLocaleString('vi') + ' xu' : 'Tối đa'; b.append(s, p, c); b.id = 'up' + i; b.disabled = l >= MAXUP || save.coins < price(l); b.onclick = () => { save.coins -= price(l); save.up[i]++; tune(); menu(); }; return b; }));
   };
   document.querySelectorAll<HTMLElement>('nav button').forEach(b => { b.onclick = () => { tab = b.dataset.tab!; if (tab === 'garage') grid(); menu(); }; });
+  let busy = false, lost = false;
   const stop = () => { run = false; ac_?.suspend().catch(() => {}); clear(); show('paused'); };
   const home = () => { run = false; ac_?.resume().catch(() => {}); au?.track('m_menu'); clear(); tab = 'race'; show('menu'); menu(); };
   const go = async () => {
     sound(); if (matchMedia('(pointer:coarse)').matches && document.fullscreenEnabled && !document.fullscreenElement) $('stage').requestFullscreen().then(() => (screen.orientation as any)?.lock?.('landscape')).catch(() => {});
-    if (!started) { await build(); grid(); guns.draw(arms, 0, 0, car.x, car.z); R.compile(S, cam); await calibrate(); draw(0); started = true; count = 3.2; $('best').textContent = ''; }
+    if (busy) return; busy = true; try { if (!started) { await build(); grid(); guns.draw(arms, 0, 0, car.x, car.z); if (hard !== tier) applyQ(); await warm(); await calibrate(); if (lost) return; draw(0); started = true; count = 3.2; $('best').textContent = ''; } } finally { busy = false; } if (lost) return;
     show(''); vol(); $('F').hidden = !arms; if (!arms) { $('lock').style.opacity = '0'; lockOn = false; put('warn', ''); $('feed').replaceChildren(); } if (final) au?.track(save.mode === 2 ? 'm_arms' : 'm_' + song() + '2'); else tune2(); resize(); run = true; last = performance.now(); frames = acc = 0;
   };
   $('pause').onclick = stop; $('go').onclick = () => { started = false; go(); }; $('cont').onclick = go; $('again').onclick = $('re').onclick = () => { started = false; go(); }; $('home').onclick = $('oh').onclick = home;
@@ -151,22 +153,29 @@ async function boot() {
   // fx: hậu kỳ HDR đầy đủ (bloom, nhòe tốc độ). Không fx: vẽ thẳng ra màn hình, nhẹ hơn nhiều cho GPU tầm trung.
   // lite: mặt đường rút gọn. far: tầm vẽ. Từ bậc 3 trở xuống không có bóng đổ động nên khỏi vẽ cảnh hai lần.
   const TIER = [{ dpr: 2, sh: true, aa: 4, fx: true, lite: false, far: 1 }, { dpr: 1.6, sh: true, aa: 4, fx: true, lite: false, far: 1 }, { dpr: 1.7, sh: true, aa: 0, fx: false, lite: false, far: 1 }, { dpr: 1.5, sh: false, aa: 0, fx: false, lite: false, far: 1 }, { dpr: 1.25, sh: false, aa: 0, fx: false, lite: false, far: .85 }, { dpr: 1.1, sh: false, aa: 0, fx: false, lite: true, far: .7 }, { dpr: .9, sh: false, aa: 0, fx: false, lite: true, far: .55 }, { dpr: .72, sh: false, aa: 0, fx: false, lite: true, far: .42 }], LAST = 7, QN = ['tự động', 'đẹp nhất', 'mượt nhất'];
-  const android = /Android/i.test(navigator.userAgent), AUTO = android ? 3 : 1; let farK = 1, tier = 0, mode = clamp(+(store.get('dn-q') ?? 0) || 0, 0, 2);
-  const applyQ = () => { const t = TIER[tier]; R.setPixelRatio(Math.min(devicePixelRatio, t.dpr)); sun.castShadow = t.sh && md.shadow; shKey = ''; setLite(t.lite); paint.clearcoat = t.lite ? 0 : 1; farK = t.far; (S.fog as T.Fog).far = md.far * (.35 + .65 * t.far); (S.fog as T.Fog).near = md.near * t.far; resize(); };
-  const setMode = () => { tier = mode === 2 ? 5 : mode === 1 ? 0 : AUTO; $('q').textContent = 'Đồ họa: ' + QN[mode]; if (built) applyQ(); }; $('q').onclick = () => { mode = (mode + 1) % 3; store.set('dn-q', '' + mode); setMode(); }; let shKey = '', lock = false;
+  const android = /Android/i.test(navigator.userAgent), GPU = (() => { const g = R.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'); return String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); })(), SOFT = /SwiftShader|Basic Render|llvmpipe|software/i.test(GPU);
+  // máy tính có card rời hoặc máy Apple bắt đầu ở bậc 1; card tích hợp bắt đầu ở bậc 3; lần trước từng bị ngắt card thì bắt đầu thấp hơn nữa
+  const strong = !android && /NVIDIA|GeForce|Quadro|Radeon (RX|Pro)|Arc|Apple/i.test(GPU); let AUTO = SOFT ? 5 : strong ? 1 : 3; $('soft').hidden = !SOFT; AUTO = Math.max(AUTO, clamp(+(store.get('dn-safe') ?? 0) || 0, 0, 5));
+  const MP = [9, 4, 2.6, 1.7, 1.25, .95, .65, .45]; let hard = 0;   // trần số điểm ảnh (triệu) mỗi bậc, để màn hình lớn cũng nhẹ đi khi hạ bậc
+  let farK = 1, tier = 0, mode = clamp(+(store.get('dn-q') ?? 0) || 0, 0, 2);
+  /** soft: hạ giữa cuộc đua. Chỉ đổi độ phân giải và tầm vẽ, KHÔNG đổi bóng hay loại mặt đường, vì đổi là mọi shader phải biên dịch lại: khựng cả giây, có máy bị ngắt luôn card. */
+  const applyQ = (soft = false) => { if (!soft) hard = tier; const t = { ...TIER[hard], far: TIER[tier].far }; sun.castShadow = t.sh && md.shadow; shKey = ''; setLite(t.lite); paint.clearcoat = t.lite ? 0 : 1; farK = t.far; (S.fog as T.Fog).far = md.far * (.35 + .65 * t.far); (S.fog as T.Fog).near = md.near * t.far; resize(); };
+  const setModeText = () => $('q').textContent = 'Đồ họa: ' + QN[mode], setMode = () => { tier = mode === 2 ? 5 : mode === 1 ? 0 : AUTO; setModeText(); if (built) applyQ(); }; $('q').onclick = () => { mode = (mode + 1) % 3; store.set('dn-q', '' + mode); if (mode === 1) store.set('dn-safe', '0'); setMode(); }; let shKey = '', lock = false;
   /** Vẽ rồi ép GPU làm xong ngay, nên đo được đúng số ms một khung hình tốn mà không bị nhịp màn hình che mất. */
   const px = new Uint8Array(4), sync = () => { const g = R.getContext(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); }, cost = (n = 6) => { const a: number[] = []; draw(0); sync(); draw(0); sync(); const t0 = performance.now(); for (let i = 0; i < n && performance.now() - t0 < 400; i++) { const t = performance.now(); draw(0); sync(); a.push(performance.now() - t); } return a.sort((x, y) => x - y)[a.length >> 1]; };
   let costMs = 0, calKey = '';
+  /** Biên dịch shader ngoài lúc vẽ, để tiến trình đồ họa không bị treo. */
+  const warm = async () => { if (lost) return; sun.shadow.needsUpdate = true; R.setRenderTarget(TIER[hard].fx ? post.target : null); const p = R.compileAsync(S, cam); R.setRenderTarget(null); await Promise.race([p, new Promise(r => setTimeout(r, 12000))]); };
   /** Đo trước khi đua, chọn ngay bậc đủ nhanh cho 60 FPS thay vì đợi giật rồi mới hạ. */
   async function calibrate() {
-    const key = built + VW; if (mode || lock || calKey === key) return; calKey = key; $('txt').textContent = 'Đang chỉnh đồ họa theo máy'; $('msg').hidden = false; await wait(); tier = AUTO; applyQ(); costMs = cost(); let best = tier, ms = costMs;
-    for (let t = AUTO + 1; ms > 13 && t <= LAST; t++) { tier = t; applyQ(); await wait(); const c = cost(); if (c < costMs * .88) { best = t; costMs = c; } ms = Math.min(ms, c); }   // nhanh hơn dưới 12% thì giữ hình đẹp
-    if (tier !== best) { tier = best; applyQ(); }
+    const key = built + VW; if (mode || lock || calKey === key) return; calKey = key; $('txt').textContent = 'Đang chỉnh đồ họa theo máy'; $('msg').hidden = false; await wait(); tier = AUTO; applyQ(); await warm(); if (lost) { calKey = ''; return; } costMs = cost(); let best = tier, ms = costMs;
+    for (let t = AUTO + 1; ms > 13 && t <= LAST; t++) { tier = t; applyQ(); await warm(); await wait(); if (lost) { calKey = ''; return; } const c = cost(); if (c < costMs * .88) { best = t; costMs = c; } ms = Math.min(ms, c); }   // nhanh hơn dưới 12% thì giữ hình đẹp
+    if (tier !== best) { tier = best; applyQ(); await warm(); }
   }
-  let VW = 1, VH = 1; const resize = () => { VW = $('stage').clientWidth || 1; VH = $('stage').clientHeight || 1; R.setSize(VW, VH, false); const t = TIER[tier], k = R.getPixelRatio(); if (t.fx) post.resize(VW * k, VH * k, t.aa, true); else post.resize(2, 2, 0, false); { const a = $('map').getBoundingClientRect(), b = $('stage').getBoundingClientRect(); mapBox = { x: a.left - b.left, y: a.top - b.top, k: (a.width || 120) / 180 }; } cam.aspect = VW / VH; pm.uniforms.H.value = VH * R.getPixelRatio(); };
+  let VW = 1, VH = 1; const resize = () => { VW = $('stage').clientWidth || 1; VH = $('stage').clientHeight || 1; R.setPixelRatio(Math.min(devicePixelRatio, TIER[tier].dpr, Math.sqrt(MP[tier] * 1e6 / (VW * VH)))); R.setSize(VW, VH, false); const t = TIER[hard], k = R.getPixelRatio(); if (t.fx) post.resize(VW * k, VH * k, tier > hard ? 0 : t.aa, true); else post.resize(2, 2, 0, false); { const a = $('map').getBoundingClientRect(), b = $('stage').getBoundingClientRect(); mapBox = { x: a.left - b.left, y: a.top - b.top, k: (a.width || 120) / 180 }; } cam.aspect = VW / VH; pm.uniforms.H.value = VH * R.getPixelRatio(); };
 
   /* ---------- Bản đồ nhỏ ---------- */
-  const mc = ($('map') as HTMLCanvasElement).getContext('2d')!; let mapBox = { x: 0, y: 0, k: 1 }, mk = 1, mx = 0, mz = 0; const mp = (x: number, z: number): [number, number] => [90 + (x - mx) * mk, 90 + (z - mz) * mk], dots = Array.from({ length: 6 }, () => { const i = document.createElement('i'); $('dots').append(i); return i; });
+  const mc = ($('map') as HTMLCanvasElement).getContext('2d', { willReadFrequently: true })!; let mapBox = { x: 0, y: 0, k: 1 }, mk = 1, mx = 0, mz = 0; const mp = (x: number, z: number): [number, number] => [90 + (x - mx) * mk, 90 + (z - mz) * mk], dots = Array.from({ length: 6 }, () => { const i = document.createElement('i'); $('dots').append(i); return i; });
   function minimap() {
     const lo = (a: number[]) => Math.min(...a), hi = (a: number[]) => Math.max(...a); mx = (lo(main.x) + hi(main.x)) / 2; mz = (lo(main.z) + hi(main.z)) / 2; mk = 162 / Math.max(hi(main.x) - lo(main.x), hi(main.z) - lo(main.z)); mc.clearRect(0, 0, 180, 180);
     const line = (p: typeof main, col: string, w: number) => { mc.strokeStyle = col; mc.lineWidth = w; mc.lineJoin = 'round'; mc.beginPath(); for (let i = 0; i < p.n; i += 4) mc.lineTo(...mp(p.x[i], p.z[i])); if (p.closed) mc.closePath(); mc.stroke(); }; line(main, '#0009', 11); cuts.forEach((c, i) => line(c, '#ffca7a', forks[i].wide ? 5 : 3)); line(main, '#fff', 5); const a = main.at(START), q = mp(a.x, a.z); mc.fillStyle = '#ff5a1f'; mc.fillRect(q[0] - 7, q[1] - 2, 14, 4);
@@ -258,7 +267,7 @@ async function boot() {
     cull(car.x, car.z, farK); drawRivals(garage ? [] : race.rivals.map(r => r.car), tm); drawStreet(car.x, car.z, Math.sin(cy), -Math.cos(cy)); const dk = car.path === main ? dim(car.p.s) : 0; paint.envMapIntensity = 1.25 - .95 * dk; gloss.uA.value = 1 + 2.4 * dk; fill.intensity = md.hemI * (1 - .4 * dk); flare.visible = md.flare > 0 && dk < .5;
     const U = post.u; U.time.value = tm % 10; blurV += ((car.boost ? .07 + car.boost * .035 : clamp((car.v - 50) / 400, 0, .05)) + kick * .06 - blurV) * Math.min(1, real * 5 || 1); U.blur.value = blurV; U.ca.value = (car.boost > 2 ? .005 : car.boost ? .0025 : 0) + kick * .004; U.flash.value.multiplyScalar(Math.exp(-real * 5)); U.wob.value = Math.max(0, U.wob.value - real * 1.6);
     const sv = sunV.copy(md.low).multiplyScalar(1500).add(cam.position).project(cam); U.sun.value.set(sv.x * .5 + .5, sv.y * .5 + .5, sv.z < 1 && Math.abs(sv.x) < 1.5 && Math.abs(sv.y) < 1.5 ? clamp(1.5 - Math.max(Math.abs(sv.x), Math.abs(sv.y)), 0, 1) * (md.id === 'dusk' ? 1 : md.id === 'day' ? .35 : 0) : 0);
-    if (TIER[tier].fx) stats = post.render(S, cam); else { R.setRenderTarget(null); R.render(S, cam); stats = { calls: R.info.render.calls, triangles: R.info.render.triangles }; }
+    if (TIER[hard].fx) stats = post.render(S, cam); else { R.setRenderTarget(null); R.render(S, cam); stats = { calls: R.info.render.calls, triangles: R.info.render.triangles }; }
     const zi = ZI[car.path === main ? zoneAt(car.p.s) : map.id === 'dn' && car.path === cuts[1] ? 'biển' : 'rừng']; if (au && real > 0) au.update({ v: count > .2 ? 0 : car.v, boost: car.boost, drift: !!car.drift || car.over > .25 || Math.abs(car.yaw) > .2, spin: car.spin > 0 || car.wreck > 0 || car.skid > 0, ground: car.ground, brake: !!K.b, dirt: car.onDirt, sea: zi.water ?? 0, city: zi.city ? 1 : 0, forest: zi.green ? 1 : 0 }, real);
     // HUD
     hud -= real; if (hud <= 0) { hud = .066; put('kmh', '' + Math.round(car.v * 3.9 * PACE)); put('rank', save.mode === 1 ? '' : `${race.rank}/${race.rivals.length + 1}`); put('lapn', save.mode === 1 ? 'Vòng ' + car.lap : `Vòng ${Math.min(car.lap, save.laps)}/${save.laps}`); put('lapt', fmt(save.mode === 1 ? car.lapT : race.done || race.t)); put('best', save.mode === 1 && save.best[save.map] ? 'Tốt nhất ' + fmt(save.best[save.map]) : ''); ($('dbar').firstElementChild as HTMLElement).style.transform = `scaleX(${car.dmg.toFixed(2)})`;
@@ -266,16 +275,33 @@ async function boot() {
       dots.forEach((e, i) => { const c = i ? race.rivals[i - 1]?.car : car; if (!c) { e.style.transform = 'translate(-99px,0)'; return; } const q = mp(c.x, c.z); e.style.transform = `translate(${(mapBox.x + q[0] * mapBox.k).toFixed(1)}px,${(mapBox.y + q[1] * mapBox.k).toFixed(1)}px)`; });
     }
   }
-  new ResizeObserver(() => { if (!built) return; resize(); if (!run) draw(0); }).observe($('stage')); setMode(); await build(); grid(); draw(0); show('menu'); menu();
+  /* ---------- Mất kết nối card đồ họa ---------- */
+  // Trình duyệt có thể ngắt WebGL bất cứ lúc nào: driver khởi động lại, hết bộ nhớ, máy vừa ngủ dậy. Khi đó phải dừng đua, đợi nối lại rồi dựng lại cảnh.
+  const cv = $('c'); let lostT = 0, wasRun = false, losses = 0;
+  const giveUp = () => { $('txt').textContent = 'Trình duyệt chưa nối lại được card đồ họa. Hãy tải lại trang; nếu vẫn bị, đóng hẳn trình duyệt rồi mở lại.'; $('reload').hidden = false; };
+  $('reload').onclick = () => location.reload();
+  cv.addEventListener('webglcontextlost', e => {
+    e.preventDefault(); if (lost) return; lost = true; losses++; wasRun ||= run || !$('paused').hidden; run = false; clear(); ac_?.suspend().catch(() => {}); store.set('dn-safe', '' + Math.min(5, Math.max(3, hard + 1)));
+    if (!busy && holder) { S.remove(holder); release(A, holder); holder = null; envRT?.dispose(); envRT = null; }   // bỏ ngay lúc này, vì khi nối lại các mã cũ không còn hợp lệ
+    show('msg'); $('mt').textContent = 'Card đồ họa bị ngắt'; $('txt').textContent = 'Đang nối lại, cuộc đua được giữ nguyên'; progress(.1); clearTimeout(lostT); lostT = window.setTimeout(giveUp, 7000);
+  });
+  cv.addEventListener('webglcontextrestored', async () => {
+    clearTimeout(lostT); $('reload').hidden = true; while (busy) await wait(); if (losses > 3) return giveUp();
+    try {
+      if (mode === 1) { mode = 0; store.set('dn-q', '0'); } AUTO = Math.min(5, Math.max(3, hard + 1)); lock = false; calKey = ''; setModeText(); tier = mode === 2 ? 5 : AUTO; lost = false; await build(true); await warm(); if (lost) return; snap = true; draw(0);
+      if (wasRun) show('paused'); else { show('menu'); menu(); } if (!ended && !wasRun) started = false; wasRun = false;
+    } catch (x) { console.error(x); giveUp(); }
+  });
+  new ResizeObserver(() => { if (!built || lost) return; resize(); if (!run) draw(0); }).observe($('stage')); setMode(); busy = true; await build(); grid(); await warm(); busy = false; if (!lost) { draw(0); show('menu'); menu(); }
   // Vẽ theo mọi nhịp màn hình, không giới hạn. Dưới 57 FPS thì hạ dần tới bậc nhẹ nhất; chỉ khi hạ hết cỡ mà không nhanh hơn chút nào mới kết luận máy hoặc trình duyệt khóa nhịp.
   let frames = 0, acc = 0, bad = 0, pt = 0, from = -1, base = 0, capped = false;
   const loop = (t: number) => {
-    requestAnimationFrame(loop); const gap = t - pt; pt = t;
+    requestAnimationFrame(loop); const gap = t - pt; pt = t; if (lost) return;
     if (!run) { if (tab === 'garage' && !$('menu').hidden) { garage = true; draw(Math.min(.05, gap / 1000)); garage = false; } return; }
     const dt = (t - last) / 1000; last = t; if (dt <= 0) return; draw(Math.min(.05, dt)); frames++; acc += dt;
     if (acc < 1) return; const f = frames / acc; put('fps', Math.round(f) + ' FPS, bậc ' + tier + (capped && f < 57 ? ` (máy khóa nhịp, 1 khung chỉ tốn ${costMs.toFixed(0)} ms)` : '')); frames = acc = 0; if (mode || lock) return;
     if (f >= 57) { bad = 0; from = -1; return; } bad += f < 42 ? 2 : 1; if (bad < 2) return; bad = -1; if (from < 0) { from = tier; base = f; }
-    if (tier < LAST) { tier += f < 34 && tier < LAST - 1 ? 2 : 1; applyQ(); } else { lock = true; if (f < base * 1.12 && costMs && costMs < 14) { capped = true; tier = from; applyQ(); } }
+    if (tier < LAST) { tier += f < 34 && tier < LAST - 1 ? 2 : 1; applyQ(true); } else { lock = true; if (f < base * 1.12 && costMs && costMs < 14) { capped = true; tier = from; applyQ(true); } }
   }; requestAnimationFrame(loop);
   /* ---------- Đo máy ---------- */
   $('bench').onclick = async () => {
@@ -285,6 +311,6 @@ async function boot() {
     for (const t of [...new Set([1, AUTO, 5, LAST])].sort()) { tier = t; applyQ(); await wait(); const c = cost(); let js = 0, n = 0; const f = await spin(1300, () => { const a = performance.now(); draw(0); js += performance.now() - a; n++; }); log(`Bậc ${t}: ${f.toFixed(0)} FPS, 1 khung ${c.toFixed(1)} ms (CPU ${(js / n).toFixed(1)} ms), ${Math.round(stats.triangles / 1000)}k tam giác, ${stats.calls} lệnh`); }
     log(navigator.userAgent); tier = keepT; applyQ(); draw(0); b.disabled = false; o.focus(); o.select(); navigator.clipboard?.writeText(o.value).catch(() => {});
   };
-  if (import.meta.env.DEV || location.hash === '#debug') (window as any).__g = { car, draw, R, cam, K, save, get main() { return main; }, get cuts() { return cuts; }, get street() { return street; }, get race() { return race; }, get arms() { return arms; }, cost, calibrate, get tierNow() { return [tier, costMs]; }, build: async (m: MapId, d: MoodId) => { save.map = m; save.mood = d; await build(); grid(); started = true; count = 0; show(''); resize(); }, tier: (t: number) => { mode = 1; tier = t; applyQ(); }, loadSamples, setSnap: () => { snap = true; trails.forEach(t => t.clear()); }, stats: () => stats, post, au: () => au, Audio, S, scene: S };
+  if (import.meta.env.DEV || location.hash === '#debug') (window as any).__g = { car, draw, R, cam, K, save, get main() { return main; }, get cuts() { return cuts; }, get street() { return street; }, get race() { return race; }, get arms() { return arms; }, cost, calibrate, get tierNow() { return [tier, costMs]; }, build: async (m: MapId, d: MoodId) => { save.map = m; save.mood = d; await build(); grid(); started = true; count = 0; show(''); resize(); }, tier: (t: number) => { mode = 1; tier = t; applyQ(); }, soft: (t: number) => { tier = t; applyQ(true); }, warm, loadSamples, setSnap: () => { snap = true; trails.forEach(t => t.clear()); }, stats: () => stats, post, au: () => au, Audio, S, scene: S };
 }
-boot().catch(e => { console.error(e); const m = $('txt'); if (m) m.textContent = 'Không tải được game. Hãy tải lại trang.'; });
+boot().catch(e => { console.error(e); const gpu = /WebGL/i.test(String(e?.message)); $('txt').textContent = gpu ? 'Trình duyệt không mở được card đồ họa. Hãy đóng hẳn trình duyệt rồi mở lại, và kiểm tra tăng tốc đồ họa đang bật trong cài đặt trình duyệt.' : 'Không tải được game. Hãy tải lại trang.'; const b = $('reload'); b.hidden = false; b.onclick = () => location.reload(); });

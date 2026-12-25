@@ -34,3 +34,9 @@ Game vẽ theo mọi nhịp màn hình, không giới hạn. Trước khi đua, 
 - `edge()` trong `src/car.ts` coi mép dốc là vật cứng theo cả bề ngang xe.
 - `PACE` trong `src/main.ts` là tốc độ chung của cuộc đua (0,8).
 - `src/arms.ts` là luật vũ khí, `src/armsview.ts` là phần hình.
+
+## Mất kết nối card đồ họa
+
+- `applyQ(true)` là hạ bậc giữa cuộc đua: chỉ đổi độ phân giải và tầm vẽ. Đừng đổi bóng, hậu kỳ hay `LITE` lúc đang chạy, vì mọi shader sẽ phải biên dịch lại.
+- Khi có `webglcontextlost`, game dừng, giải phóng cảnh; khi `webglcontextrestored` thì `build(true)` dựng lại màn và giữ nguyên cuộc đua.
+- `dn-safe` trong localStorage giữ bậc khởi đầu an toàn sau khi bị ngắt. Chọn Đồ họa: đẹp nhất để xóa.

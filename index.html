@@ -25,6 +25,7 @@
     <section id="t-race">
       <div id="maps"></div>
       <div class="opts" id="opts"></div>
+      <p id="soft" hidden>Trình duyệt đang vẽ bằng CPU nên game sẽ rất chậm. Trong cài đặt trình duyệt, mở mục Hệ thống, bật “Sử dụng tính năng tăng tốc đồ họa khi có thể” rồi mở lại trình duyệt.</p>
       <button id="go">Đua</button>
     </section>
     <section id="t-garage" hidden><div id="ups"></div><div class="row" id="cols"></div></section>
@@ -46,7 +47,7 @@
   </div>
   <div class="cover mid" id="paused" hidden><h1>Tạm dừng</h1><div class="row"><button class="hot" id="cont">Chạy tiếp</button><button id="again">Đua lại</button><button id="home">Về menu</button></div></div>
   <div class="cover mid" id="over" hidden><h1 id="ot"></h1><ol id="ol"></ol><p id="ow"></p><div class="row"><button class="hot" id="re">Đua lại</button><button id="oh">Về menu</button></div></div>
-  <div class="cover mid" id="msg"><h1 id="mt">Đua xe Việt Nam</h1><span id="txt">Đang tải</span><div id="bar"><i></i></div></div>
+  <div class="cover mid" id="msg"><h1 id="mt">Đua xe Việt Nam</h1><span id="txt">Đang tải</span><div id="bar"><i></i></div><button class="hot" id="reload" hidden>Tải lại trang</button></div>
 </div>
 <script type="module" src="/src/main.ts"></script>
 </body></html>
