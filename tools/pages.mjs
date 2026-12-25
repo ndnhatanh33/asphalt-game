@@ -1,7 +1,7 @@
 // Dựng bản GitHub Pages: gói game + giao diện vào site/game.bin, mã hóa bằng mật khẩu trong biến môi trường GAME_PASSWORD (không lưu ở đâu trong repo).
 import { readFileSync, writeFileSync, rmSync, readdirSync, copyFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-const pw = (process.env.GAME_PASSWORD ?? '').normalize('NFC').trim(); if (pw.length < 10) { console.error('::error::Chưa có mật khẩu. Vào Settings > Secrets and variables > Actions, tạo secret tên GAME_PASSWORD dài ít nhất 10 ký tự.'); process.exit(1); }
+const pw = (process.env.GAME_PASSWORD ?? '').normalize('NFC').trim(); if (pw.length < 10) { console.error('::error::' + (pw ? 'Mật khẩu ngắn hơn 10 ký tự.' : 'Chưa có mật khẩu.') + ' Vào Settings > Secrets and variables > Actions, đặt secret tên GAME_PASSWORD dài ít nhất 10 ký tự.'); process.exit(1); }
 const O = 'site/', enc = new TextEncoder(), S = crypto.subtle, SALT = enc.encode('dua-xe-viet-nam'), env = { ...process.env }; delete env.GAME_PASSWORD;
 execFileSync('npx', ['vite', 'build', '--mode', 'pages', '--outDir', 'site', '--emptyOutDir'], { stdio: 'inherit', env });
 const page = readFileSync(O + 'index.html', 'utf8'), js = readdirSync(O + 'assets').filter(f => f.endsWith('.js')); if (js.length !== 1) throw new Error('phải còn đúng 1 file js: ' + js);

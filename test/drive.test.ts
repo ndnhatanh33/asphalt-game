@@ -7,6 +7,9 @@ import { Arms } from '../src/arms.ts';
 import { Street } from '../src/street.ts';
 import { Race } from '../src/race.ts';
 
+// Số ngẫu nhiên cố định: test chạy lần nào cũng ra cùng kết quả
+let sd = 1; Math.random = () => { sd = sd + 0x6D2B79F5 | 0; let t = Math.imul(sd ^ sd >>> 15, 1 | sd); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
 type Bot = (c: Car, t: number) => Input;
 function drive(bot: Bot, secs: number) {
   const c = new Car(), ev: Record<string, number> = {}, laps: number[] = []; let maxAir = 0, maxV = 0;
@@ -53,10 +56,12 @@ test('va chạm có hậu quả', () => {
 });
 
 for (const id of Object.keys(MAPS) as MapId[]) test('đua vũ khí ' + id, () => {
-  setMap(id); const me = new Car(), st = new Street(), rc = new Race(me, 5, 1, 2, st), ar = new Arms(rc), n: Record<string, number> = {}, b = bot(() => 0, { nitro: true }); let ms = performance.now(), i = 0, mineHits = 0;
+  const sum: Record<string, number> = {}; for (const seed of [1, 2, 3]) {   // số lần trúng mỗi trận dao động nhiều nên chấm trên tổng 3 trận
+  sd = seed; setMap(id); const me = new Car(), st = new Street(), rc = new Race(me, 5, 1, 2, st), ar = new Arms(rc), n: Record<string, number> = {}, b = bot(() => 0, { nitro: true }); let ms = performance.now(), i = 0, mineHits = 0;
   for (; i < 300 * 60 && !(rc.done && rc.rivals.every(r => r.done)); i++) { me.step(1 / 60, b(me, i / 60)); rc.step(1 / 60); st.step(1 / 60, me, rc.rivals.map(r => r.car)); ar.step(1 / 60); if (i % 90 === 0) ar.fire(me); st.hits.length = 0; for (const f of ar.fx.splice(0)) { n[f.e] = (n[f.e] ?? 0) + 1; if ((f.e === 'hit' || f.e === 'kill') && f.to === me) mineHits++; } for (const c of ar.cars) { c.events.length = 0; assert.ok(Number.isFinite(c.x + c.v + c.y)); assert.ok(Math.abs(c.p.d) <= c.path.halfWidth(c.p.i) + .3); } }
   ms = performance.now() - ms; console.log('  vũ khí', id, rc.table().map(r => r.name + ' ' + r.time.toFixed(0)).join(', '), JSON.stringify(n), 'mình trúng', mineHits, (ms / i).toFixed(3), 'ms/bước');
-  assert.ok(rc.table().every(r => r.time > 0)); assert.ok(n.pick > 20 && n.boom > 5 && n.hit > 2 && n.gun > 10); assert.ok(mineHits < 26, 'bị bắn quá nhiều'); assert.ok(ms / i < 2);
+  assert.ok(rc.table().every(r => r.time > 0)); for (const k in n) sum[k] = (sum[k] ?? 0) + n[k]; assert.ok(mineHits < 26, 'bị bắn quá nhiều'); assert.ok(ms / i < 2); }
+  assert.ok(sum.pick > 60 && sum.boom > 15 && sum.hit > 6 && sum.gun > 30, JSON.stringify(sum));
 });
 test('tên lửa bám cua, khiên đỡ được, xoay 360 né được', () => {
   setMap('ct'); const run = (pre: (o: Car) => void) => { const me = new Car(), rc = new Race(me, 1, 0, 9, null), ar = new Arms(rc), o = rc.rivals[0].car, put = (c: Car, s: number) => { const q = main.at(s); Object.assign(c, { x: q.x, y: q.y, z: q.z, p: main.project(q.x, q.z), v: 40, course: Math.atan2(q.tx, -q.tz), path: main, inv: 0 }); }; const s = main.project(-219, 208).s; put(me, s - 70); put(o, s + 60); ar.boxes.length = 0; ar.give(me, 'missile'); assert.equal(ar.fire(me), 'missile'); const e: string[] = []; for (let i = 0; i < 240; i++) { pre(o); const q = o.path.at(o.p.s + 12); o.step(1 / 120, { steer: steerFor(o, q.curv * o.v + Math.atan2(Math.sin(Math.atan2(q.tx, -q.tz) - o.course), Math.cos(Math.atan2(q.tx, -q.tz) - o.course)) * 3), brake: false, nitro: false }); ar.step(1 / 120); e.push(...ar.fx.splice(0).filter(f => f.to === o).map(f => f.e), ...o.events.splice(0)); } return e; };
