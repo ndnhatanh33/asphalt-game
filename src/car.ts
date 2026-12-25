@@ -79,7 +79,7 @@ export class Car {
     else if (this.wreck > 0) w = c * this.v;
     else if (this.drift) { const cap = 132 * gr / this.v; w = clamp(c * this.v * .8 + this.steer * .85 + this.drift * .22, -cap, cap); }
     else { const cap = Math.max(62 * gr, this.v * .7) / Math.max(18, this.v); const want = c * this.v * .55 + this.steer * .82; w = clamp(want, -cap, cap); over = clamp((Math.abs(want) / cap - 1) * 1.6, 0, 1); }
-    if (!inp.steer && !this.drift) w += clamp(wrapAngle(tang - this.course), -.5, .5) * 1.0;   // buông tay thì xe tự thẳng dần
+    if (!this.drift) w += clamp(wrapAngle(tang - this.course), -.5, .5) * Math.max(0, 1 - Math.abs(inp.steer) * 3);   // buông tay thì xe tự thẳng dần
     this.over += (over - this.over) * Math.min(1, dt * 8); if (this.over > .05 && !this.wreck) this.v = Math.max(20, this.v - this.over * 13 * dt);   // quá giới hạn bám: đầu xe trượt ra ngoài và mất tốc
     this.course = tang + clamp(wrapAngle(this.course + w * dt - tang), -.95, .95);
     // di chuyển

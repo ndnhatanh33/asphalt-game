@@ -13,11 +13,12 @@ npm run build    # xuất ra dist/
 - `src/track.ts` (đường đua), `src/car.ts` (lái, drift, nitro, bay, hư hỏng), `src/street.ts` (xe cộ, đồ vật), `src/race.ts` (đối thủ, va chạm, xếp hạng): không phụ thuộc Three.js, có test.
 - `src/arms.ts` luật chế độ vũ khí (toán thuần, có test), `src/armsview.ts` phần hiển thị.
 - `src/world.ts` dựng cảnh, `src/landmarks.ts` công trình riêng từng nơi, `src/mood.ts` ánh sáng sáng/hoàng hôn/tối, `src/light.ts` vật liệu nhẹ cho GPU điện thoại.
+- `src/bake.ts` gộp cảnh tĩnh vào một vật liệu và một texture array: 70-90 lệnh vẽ mỗi khung thay vì khoảng 200. Vật thể tĩnh mới cứ thêm vào `root` là tự được gộp.
 - `src/main.ts`: vòng lặp, camera, điều khiển, menu, garage. `src/post.ts` hậu kỳ, `src/fx.ts` hiệu ứng, `src/audio.ts` âm thanh.
 - `tools/blender/`, `tools/art/`, `tools/sound/`: script tạo xe, cây, mặt tiền nhà, bầu trời, âm thanh. Nguồn và giấy phép: `CREDITS.md`.
 
 ## FPS
-Game vẽ theo mọi nhịp màn hình, không giới hạn. Trước khi đua, game đo số ms thật của một khung hình rồi chọn bậc đồ họa dưới 11 ms. Trong lúc đua, dưới 57 FPS thì hạ dần tới bậc nhẹ nhất; hạ hết cỡ mà không nhanh hơn thì mới kết luận máy hoặc trình duyệt khóa nhịp và trả lại bậc cũ. Cài đặt > Đo máy: in GPU, nhịp màn hình, FPS và ms từng bậc để gửi kèm khi báo lỗi.
+Game vẽ theo mọi nhịp màn hình, không giới hạn. Trước khi đua, game đo số ms thật của một khung hình rồi chọn bậc đồ họa dưới 13 ms, chỉ hạ khi nhanh hơn ít nhất 12%. Trong lúc đua, dưới 57 FPS thì hạ dần tới bậc nhẹ nhất; hạ hết cỡ mà không nhanh hơn thì mới kết luận máy hoặc trình duyệt khóa nhịp và trả lại bậc cũ. Cài đặt > Đo máy: in GPU, nhịp màn hình, FPS và ms từng bậc để gửi kèm khi báo lỗi.
 
 ## Tiến độ
 - [x] Bước 1: đường đua (4 màn, 3 kiểu ánh sáng)
