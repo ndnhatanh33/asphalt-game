@@ -20,7 +20,7 @@ export class Car {
   /** xe bị xoay vì va đập: góc và tốc độ góc */ yaw = 0; yv = 0; /** 0..1: lốp đang trượt vì quá tải */ over = 0; /** khiên, giây */ shield = 0;
   /** nghiêng theo mặt dốc xoắn */ bank = 0; /** thảm tăng tốc, giây còn lại */ pad = 0; /** bị nhốt trong bong bóng, giây */ bub = 0; /** trượt vỏ chuối, giây */ skid = 0; /** bị UFO hút, giây */ ufo = 0; /** nam châm kéo: cộng thêm tốc độ tối đa */ pull = 0; /** nhấc xe lên khi nằm trong bong bóng (chỉ để vẽ) */ hover = 0; private wig = 0;
   /** thân xe trên hệ thống treo: chúi/ngóc, nghiêng, nhún */ bp = 0; br = 0; bh = 0; private bpv = 0; private brv = 0; private bhv = 0;
-  /** quãng đường đã đua tính từ vạch xuất phát */ prog = 0; pace = 1; stats: Stats = { ...STOCK };
+  /** quãng đường đã đua tính từ vạch xuất phát */ prog = 0; pace = 1; /** xe do máy khác tính (chơi mạng): va chạm và vũ khí ở máy này không làm hỏng nó */ ghost = false; stats: Stats = { ...STOCK };
   taken = bottles.map(() => 0); events: Ev[] = [];
   private pB = false; private pN = false; private tapB = -9; private tapN = -9; private vs = 0; private ms = 0;
 
@@ -33,10 +33,15 @@ export class Car {
   }
   get heading() { return this.course + this.slip + this.tumble + this.yaw + (this.spin > 0 ? this.spinDir * Math.PI * 2 * ease(1 - this.spin) : 0); }
   /** Nhận hư hại. Đầy thì nát xe. */
-  hurt(k: number) { if (this.inv > 0 || this.wreck > 0) return; this.dmg += k; if (this.dmg >= 1) this.crash(); }
-  crash(dir = Math.random() < .5 ? -1 : 1) { if (this.inv > 0 || this.wreck > 0) return; this.dmg = 1; this.wreck = 1.8; this.spinDir = dir; this.boost = 0; this.drift = 0; this.spin = 0; this.nitro *= .5; this.bub = this.skid = this.ufo = this.pull = this.pad = 0; this.events.push('wreck'); }
+  hurt(k: number) { if (this.ghost || this.inv > 0 || this.wreck > 0) return; this.dmg += k; if (this.dmg >= 1) this.crash(); }
+  crash(dir = Math.random() < .5 ? -1 : 1) { if (this.ghost || this.inv > 0 || this.wreck > 0) return; this.dmg = 1; this.wreck = 1.8; this.spinDir = dir; this.boost = 0; this.drift = 0; this.spin = 0; this.nitro *= .5; this.bub = this.skid = this.ufo = this.pull = this.pad = 0; this.events.push('wreck'); }
+  /** Máy này nhận lái chiếc xe vừa do máy khác tính: dựng lại những gì gói tin không mang theo. */
+  resume() {
+    const L = main.length; this.ghost = false; this.ms = this.path === main ? this.p.s : main.project(this.x, this.z).s; this.lap = Math.max(1, Math.floor(this.prog / L) + 1); this.lapT = Infinity; this.vs = 0; this.yv = 0; this.over = 0; this.rolls = 0; this.roll = 0; this.airT = 1; this.air = 0; this.pB = this.pN = true;
+    if (this.wreck <= 0 && this.skid <= 0) { this.yaw = this.tumble; this.tumble = 0; } this.events.length = 0;
+  }
   /** Khiên hoặc lúc mới hồi thì vũ khí không ăn. */
-  private guard() { if (this.inv > 0 || this.wreck > 0) return true; if (this.shield > 0) { this.shield = 0; this.inv = .8; this.events.push('block'); return true; } return false; }
+  private guard() { if (this.ghost || this.inv > 0 || this.wreck > 0) return true; if (this.shield > 0) { this.shield = 0; this.inv = .8; this.events.push('block'); return true; } return false; }
   /** Nhốt vào bong bóng nước. Lắc trái phải để thoát sớm. */
   trap(t = 2.4) { if (this.bub > 0 || this.guard()) return false; this.bub = t; this.boost = 0; this.drift = 0; this.spin = this.skid = this.pull = this.pad = 0; this.events.push('trap'); return true; }
   /** Trượt vỏ chuối: xoay hai vòng, mất lái. */

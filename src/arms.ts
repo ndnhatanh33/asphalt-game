@@ -28,6 +28,9 @@ export class Arms {
   }
   get cars() { return [this.race.me, ...this.race.rivals.map(r => r.car)]; }
   items(c: Car) { return this.hold.get(c)?.items ?? []; }
+  /** Chơi mạng: vũ khí do máy khác bắn ra. Đạn bay ở cả hai máy, trúng hay không do máy của xe bị bắn quyết định (xe ghost thì bỏ qua). */
+  remote(c: Car, k: Item) { const h = this.hold.get(c); if (!h) return; h.items = [k]; h.roll = h.gun = 0; const w = c.wreck, b = c.bub; c.wreck = c.bub = 0; this.fire(c); c.wreck = w; c.bub = b; h.items = []; }
+  /** Báo mỗi khi một xe do máy này tính dùng vũ khí. */ onFire: ((c: Car, k: Item) => void) | null = null;
   /** Đang bắn súng máy. */
   firing(c: Car) { return (this.hold.get(c)?.gun ?? 0) > 0; }
   /** Đang quay chọn vật phẩm: chưa bắn được. */
@@ -50,13 +53,13 @@ export class Arms {
   /** Tên lửa nào đang nhắm vào xe này, còn cách bao xa. */
   threat(c: Car) { let g = 1e9; for (const s of this.shots) if (s.aim === c) g = Math.min(g, Math.hypot(s.x - c.x, s.z - c.z)); return g; }
   fire(c: Car): Item | null {
-    const h = this.hold.get(c)!; if (!h.items.length || c.wreck > 0 || c.bub > 0 || h.gun > 0 || h.roll > 0 && h.items.length === 1) return null; const k = h.items.shift()!, fx = Math.sin(c.course), fz = -Math.cos(c.course); h.wait = this.rnd(.8, 2);
+    const h = this.hold.get(c)!; if (!h.items.length || c.wreck > 0 || c.bub > 0 || h.gun > 0 || h.roll > 0 && h.items.length === 1) return null; const k = h.items.shift()!; if (!c.ghost) this.onFire?.(c, k); const fx = Math.sin(c.course), fz = -Math.cos(c.course); h.wait = this.rnd(.8, 2);
     if (k === 'gun') { h.gun = GUN_T; h.tick = 0; } if (k === 'shield') { c.shield = 7; this.fx.push({ e: 'shield', x: c.x, y: c.y, z: c.z, car: c }); }
     if (k === 'banana') { this.mines.push({ x: c.x - fx * BACK, y: c.p.y, z: c.z - fz * BACK, t: 0, own: c }); if (this.mines.length > 24) this.mines.shift(); this.fx.push({ e: 'banana', x: c.x, y: c.y, z: c.z, car: c }); }
     if (k === 'nitro') { c.nitro = 1; c.boost = 3; c.boostT = 0; this.fx.push({ e: 'nitro', x: c.x, y: c.y, z: c.z, car: c }); }
     if (k === 'bomb') { const aim = this.target(c, 170), e = c.path.at(c.p.s + 75, c.p.d), tx = aim?.x ?? e.x, tz = aim?.z ?? e.z, ty = aim?.y ?? e.y; this.bombs.push({ x: c.x, y: c.y + 1, z: c.z, x0: c.x, y0: c.y + 1, z0: c.z, tx, ty, tz, t: 0, T: clamp(Math.hypot(tx - c.x, tz - c.z) / 95, .55, 1.4), own: c, aim }); this.fx.push({ e: 'throw', x: c.x, y: c.y, z: c.z, car: c, to: aim }); }
     if (k === 'magnet') { h.pull = this.target(c, 200); h.mag = h.pull ? 2.4 : 0; this.fx.push({ e: 'magnet', x: c.x, y: c.y, z: c.z, car: c, to: h.pull }); }
-    if (k === 'ufo') { const o = this.leader(c); if (o) this.fx.push({ e: o.beam() ? 'ufo' : 'blocked', x: o.x, y: o.y, z: o.z, car: c, to: o, k }); }
+    if (k === 'ufo') { const o = this.leader(c); if (o && !o.ghost) this.fx.push({ e: o.beam() ? 'ufo' : 'blocked', x: o.x, y: o.y, z: o.z, car: c, to: o, k }); }
     if (k === 'missile') { const aim = this.target(c, 260); this.shot('missile', c, 0, aim); this.fx.push({ e: 'launch', x: c.x, y: c.y, z: c.z, car: c }); if (aim) this.fx.push({ e: 'warn', x: c.x, y: c.y, z: c.z, car: c, to: aim }); }
     if (k === 'rocket') { for (const a of [-.045, 0, .045]) this.shot('rocket', c, a, null); this.fx.push({ e: 'rocket', x: c.x, y: c.y, z: c.z, car: c }); }
     return k;
@@ -64,10 +67,10 @@ export class Arms {
   private shot(k: Shot['k'], c: Car, a: number, aim: Car | null) { const h = c.course + a; this.shots.push({ k, own: c, aim, miss: null, h, v: Math.max(k === 'missile' ? V_MISSILE : V_ROCKET, c.v + 40), t: 0, path: c.path, s: c.p.s, d: c.p.d, x: c.x + Math.sin(h) * 3, y: c.y + .8, z: c.z - Math.cos(h) * 3 }); }
   private boom(x: number, y: number, z: number, r: number, k: number, own: Car, not: Car | null) {
     this.fx.push({ e: 'boom', x, y, z, car: own }); this.race.street?.blow(x, z, r, own.course);
-    for (const c of this.cars) { if (c === not || Math.abs(c.y - y) > 4 || Math.hypot(c.x - x, c.z - z) > r) continue; const w = c.wreck; const g = c.shield; if (c.blast(k)) this.fx.push({ e: c.wreck > 0 && !w ? 'kill' : 'hit', x: c.x, y: c.y, z: c.z, car: own, to: c, k: r > 5 ? 'rocket' : 'missile' }); else if (g > 0) this.fx.push({ e: 'blocked', x: c.x, y: c.y, z: c.z, car: own, to: c }); }
+    for (const c of this.cars) { if (c === not || Math.abs(c.y - y) > 4 || Math.hypot(c.x - x, c.z - z) > r) continue; if (c.ghost) continue; const w = c.wreck; const g = c.shield; if (c.blast(k)) this.fx.push({ e: c.wreck > 0 && !w ? 'kill' : 'hit', x: c.x, y: c.y, z: c.z, car: own, to: c, k: r > 5 ? 'rocket' : 'missile' }); else if (g > 0) this.fx.push({ e: 'blocked', x: c.x, y: c.y, z: c.z, car: own, to: c }); }
   }
   step(dt: number) {
-    const C = this.cars; for (const b of this.boxes) { if (b.off > 0) { b.off -= dt; continue; } for (const c of C) if (c.wreck <= 0 && Math.abs(c.y - b.y) < 3 && (c.x - b.x) ** 2 + (c.z - b.z) ** 2 < 5.3) { b.off = 5; this.give(c); break; } }
+    const C = this.cars; for (const b of this.boxes) { if (b.off > 0) { b.off -= dt; continue; } for (const c of C) if (c.wreck <= 0 && Math.abs(c.y - b.y) < 3 && (c.x - b.x) ** 2 + (c.z - b.z) ** 2 < 5.3) { b.off = 5; if (!c.ghost) this.give(c); break; } }
     // súng máy: bắn thẳng, có trợ ngắm nhẹ
     for (const c of C) { const h = this.hold.get(c)!; if (h.gun <= 0) continue; h.gun -= dt; h.tick -= dt; if (h.tick > 0 || c.wreck > 0) continue; h.tick += GUN_T / GUN_N; let hit: Car | null = null, g = 85; const fx = Math.sin(c.course), fz = -Math.cos(c.course); for (const o of C) { if (o === c || o.wreck > 0 || o.inv > 0 || Math.abs(o.y - c.y) > 4) continue; const dx = o.x - c.x, dz = o.z - c.z, al = dx * fx + dz * fz, la = Math.abs(-dx * fz + dz * fx); if (al > 2 && al < g && la < 1.5 + al * .035) { g = al; hit = o; } }
       const r = (a: number) => (Math.random() - .5) * a; this.fx.push({ e: 'gun', x: c.x + fx * 2.2, y: c.y + .7, z: c.z + fz * 2.2, car: c, to: hit, tx: hit ? hit.x + r(1.4) : c.x + fx * 85 + r(5), ty: hit ? hit.y + .6 + r(.5) : c.y + .8 + r(3), tz: hit ? hit.z + r(1.4) : c.z + fz * 85 + r(5) });
@@ -77,7 +80,7 @@ export class Arms {
     this.bombs = this.bombs.filter(b => {
       b.t += dt; const a = b.aim, u = Math.min(1, b.t / b.T); if (a) { if (a.spin > 0 && u > .55) { b.aim = null; this.fx.push({ e: 'miss', x: a.x, y: a.y, z: a.z, car: b.own, to: a }); } else { b.tx = a.x; b.ty = a.y; b.tz = a.z; } }
       b.x = b.x0 + (b.tx - b.x0) * u; b.z = b.z0 + (b.tz - b.z0) * u; b.y = b.y0 + (b.ty + .6 - b.y0) * u + 26 * u * (1 - u); if (u < 1) return true;
-      this.fx.push({ e: 'splash', x: b.x, y: b.y, z: b.z, car: b.own }); for (const c of C) if (c !== b.own && !(c === a && !b.aim) && Math.abs(c.y - b.y) < 5 && Math.hypot(c.x - b.x, c.z - b.z) < 5) { const g = c.shield; if (c.trap()) this.fx.push({ e: 'trap', x: c.x, y: c.y, z: c.z, car: b.own, to: c, k: 'bomb' }); else if (g > 0) this.fx.push({ e: 'blocked', x: c.x, y: c.y, z: c.z, car: b.own, to: c }); } return false;
+      this.fx.push({ e: 'splash', x: b.x, y: b.y, z: b.z, car: b.own }); for (const c of C) if (!c.ghost && c !== b.own && !(c === a && !b.aim) && Math.abs(c.y - b.y) < 5 && Math.hypot(c.x - b.x, c.z - b.z) < 5) { const g = c.shield; if (c.trap()) this.fx.push({ e: 'trap', x: c.x, y: c.y, z: c.z, car: b.own, to: c, k: 'bomb' }); else if (g > 0) this.fx.push({ e: 'blocked', x: c.x, y: c.y, z: c.z, car: b.own, to: c }); } return false;
     });
     // đạn bay
     this.shots = this.shots.filter(q => {
@@ -96,9 +99,9 @@ export class Arms {
       if (Math.abs(q.d) > q.path.halfWidth(p.i) + .4 && !paths.some(o => o !== q.path && Math.abs(o.project(q.x, q.z).d) < o.halfWidth(0))) { this.boom(q.x, q.y, q.z, q.k === 'rocket' ? 5 : 3, .3, q.own, q.own); return false; }
       return true;
     });
-    this.mines = this.mines.filter(m => { m.t += dt; if (m.t > 45) return false; for (const c of C) if ((c !== m.own || m.t > 1.5) && c.wreck <= 0 && c.inv <= 0 && c.y - m.y < 1.4 && Math.hypot(c.x - m.x, c.z - m.z) < 2) { const g = c.shield; if (c.slipOut()) this.fx.push({ e: 'slip', x: c.x, y: c.y, z: c.z, car: m.own, to: c, k: 'banana' }); else if (g > 0) this.fx.push({ e: 'blocked', x: c.x, y: c.y, z: c.z, car: m.own, to: c }); return false; } return true; });
+    this.mines = this.mines.filter(m => { m.t += dt; if (m.t > 45) return false; for (const c of C) if ((c !== m.own || m.t > 1.5) && c.wreck <= 0 && c.inv <= 0 && c.y - m.y < 1.4 && Math.hypot(c.x - m.x, c.z - m.z) < 2) { const g = c.shield; if (c.ghost) return false; if (c.slipOut()) this.fx.push({ e: 'slip', x: c.x, y: c.y, z: c.z, car: m.own, to: c, k: 'banana' }); else if (g > 0) this.fx.push({ e: 'blocked', x: c.x, y: c.y, z: c.z, car: m.own, to: c }); return false; } return true; });
     // máy tự dùng vũ khí
-    for (const r of this.race.rivals) { const c = r.car, h = this.hold.get(c)!; if (!h.items.length || h.roll > 0 || (h.wait -= dt) > 0 || r.done) continue; const k = h.items[0], t = this.target(c, 200), g = t ? ahead(c, t) : 1e9, back = this.target2(c); let go = false;
+    for (const r of this.race.rivals) { const c = r.car, h = this.hold.get(c)!; if (c.ghost || !h.items.length || h.roll > 0 || (h.wait -= dt) > 0 || r.done) continue; const k = h.items[0], t = this.target(c, 200), g = t ? ahead(c, t) : 1e9, back = this.target2(c); let go = false;
       if (k === 'missile') go = g < 180 && g > 14; else if (k === 'gun' || k === 'rocket') go = !!t && g < 60 && t.path === c.path && Math.abs(t.p.d - c.p.d) < 3 && Math.abs(c.p.curv) < .008; else if (k === 'banana') go = back < 45; else if (k === 'bomb' || k === 'magnet') go = g < 150 && g > 18; else if (k === 'ufo') go = true; else if (k === 'nitro') go = Math.abs(c.p.curv) < .006 && !c.boost; else go = this.threat(c) < 90 || h.wait < -5; if (h.wait < -14) go = true; if (go) this.fire(c); }
   }
   /** Xe đuổi sát nhất cách bao xa. */

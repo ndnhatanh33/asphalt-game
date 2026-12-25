@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8">
 <title>Đua xe Việt Nam</title>
-<meta name="claude:search" content="Game đua xe 3D kiểu arcade như Asphalt chạy trên trình duyệt điện thoại. Người chơi chọn đường đua Đà Nẵng, Đèo Hải Vân, TP. Hồ Chí Minh, Cần Thơ hoặc Đà Lạt, chọn trời sáng, hoàng hôn hay tối, đua với 5 đối thủ máy, drift, nitro, bay dốc, dùng tên lửa, bom nước, vỏ chuối, nam châm, đĩa bay ở chế độ vũ khí, hạ gục xe khác, kiếm xu và nâng cấp xe trong garage.">
+<meta name="claude:search" content="Game đua xe 3D kiểu arcade như Asphalt chạy trên trình duyệt điện thoại. Người chơi chọn đường đua Đà Nẵng, Đèo Hải Vân, TP. Hồ Chí Minh, Cần Thơ hoặc Đà Lạt, chọn trời sáng, hoàng hôn hay tối, đua với 1 tới 5 đối thủ máy hoặc chơi online 2 người, drift, nitro, bay dốc, dùng tên lửa, bom nước, vỏ chuối, nam châm, đĩa bay ở chế độ vũ khí, hạ gục xe khác, kiếm xu và nâng cấp xe trong garage.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@0,500;0,700;1,800&display=swap">
 </head><body>
@@ -18,16 +18,20 @@
     <div class="pad" id="LR"><span id="L">◀</span><span id="R">▶</span></div>
     <button class="pad" id="B">DRIFT<small>giữ để phanh</small></button>
     <button class="pad" id="N">NITRO</button>
-    <button class="pad low" id="F" hidden></button><div id="warn" aria-live="polite"></div><div id="lock" aria-hidden="true"></div><div id="feed" aria-hidden="true"></div>
+    <button class="pad low" id="F" hidden></button><div id="warn" aria-live="polite"></div><div id="lock" aria-hidden="true"></div><div id="mate" aria-hidden="true" hidden></div><div id="feed" aria-hidden="true"></div>
     <button id="pause" aria-label="Tạm dừng">II</button>
   </div>
   <div class="cover" id="menu" hidden>
-    <header><h1>Đua xe Việt Nam</h1><nav><button data-tab="race">Đường đua</button><button data-tab="garage">Garage</button><button data-tab="set">Cài đặt</button></nav><b id="coins"></b></header>
+    <header><h1>Đua xe Việt Nam</h1><nav><button data-tab="race">Đường đua</button><button data-tab="net">Chơi 2 người</button><button data-tab="garage">Garage</button><button data-tab="set">Cài đặt</button></nav><b id="coins"></b></header>
     <section id="t-race">
       <div id="maps"></div>
       <div class="opts" id="opts"></div>
       <p id="soft" hidden>Trình duyệt đang vẽ bằng CPU nên game sẽ rất chậm. Trong cài đặt trình duyệt, mở mục Hệ thống, bật “Sử dụng tính năng tăng tốc đồ họa khi có thể” rồi mở lại trình duyệt.</p>
       <button id="go">Đua</button>
+    </section>
+    <section id="t-net" hidden>
+      <label class="nick">Tên của bạn <input id="nick" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Người chơi"></label>
+      <div id="nbox"></div>
     </section>
     <section id="t-garage" hidden><div id="ups"></div><div class="row" id="cols"></div></section>
     <section id="t-set" hidden>
@@ -41,12 +45,13 @@
         <li><b>Va chạm</b> làm mất tốc độ và hỏng xe. Thanh đỏ đầy là nát xe. Muốn hạ gục xe khác thì phải nitro hai nấc trở lên, hoặc bay đè lên.</li>
         <li><b>Đua vũ khí</b> cán hộp ? để quay vật phẩm, chạm nút trên NITRO để dùng, chạm ô nhỏ ở góc nút để đổi món (giữ được 2 món). Khung ngắm hiện trên xe sắp bị bắn.</li>
         <li><b>Tên lửa</b> tự bám xe trước. <b>Hỏa tiễn</b> bắn thẳng 3 quả. <b>Bom nước</b> nhốt xe vào bong bóng, dính thì lắc trái phải để thoát. <b>Vỏ chuối</b> thả phía sau. <b>Nam châm</b> hút bạn tới xe trước. <b>Đĩa bay</b> làm chậm xe dẫn đầu. <b>Khiên</b> đỡ được mọi thứ. Xoay 360° đúng lúc né được tên lửa và bom nước.</li>
+        <li><b>Chơi 2 người</b> một người tạo phòng, người kia bấm Vào. Hai xe đều là xe nguyên bản để công bằng. Trận không tạm dừng được: ai rời máy thì máy lái thay, quay lại là lái tiếp.</li>
         <li><b>Mũi tên xanh</b> trên đường là thảm tăng tốc, cán lên để vọt nhanh hơn.</li>
       </ul>
       <small id="cred">Xe: “Car Concept” của Eric Chadwick, Darmstadt Graphics Group GmbH (CC BY 4.0, đã chỉnh sửa). Tiếng lốp: Tom Haigh (CC BY 3.0). Trời, cây, vân đá: Poly Haven (CC0). Động cơ, va chạm, sóng biển, nhạc của MintoDog, Zane Little Music, vitalezzz, Ansimuz: CC0 từ OpenGameArt.</small>
     </section>
   </div>
-  <div class="cover mid" id="paused" hidden><h1>Tạm dừng</h1><div class="row"><button class="hot" id="cont">Chạy tiếp</button><button id="again">Đua lại</button><button id="home">Về menu</button></div></div>
+  <div class="cover mid" id="paused" hidden><h1 id="pt">Tạm dừng</h1><p id="ps" hidden>Người kia vẫn đang đua nên trận không dừng. Máy đang lái thay bạn.</p><div class="row"><button class="hot" id="cont">Chạy tiếp</button><button id="again">Đua lại</button><button id="home">Về menu</button></div></div>
   <div class="cover mid" id="over" hidden><h1 id="ot"></h1><ol id="ol"></ol><p id="ow"></p><div class="row"><button class="hot" id="re">Đua lại</button><button id="oh">Về menu</button></div></div>
   <div class="cover mid" id="msg"><h1 id="mt">Đua xe Việt Nam</h1><span id="txt">Đang tải</span><div id="bar"><i></i></div><button class="hot" id="reload" hidden>Tải lại trang</button></div>
 </div>

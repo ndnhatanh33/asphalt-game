@@ -26,7 +26,10 @@ Game vẽ theo mọi nhịp màn hình, không giới hạn. Trước khi đua, 
 - [x] Bước 3: 5 đối thủ, va chạm, hư hỏng, hạ gục, về đích
 - [x] Bước 4: menu, garage, nâng cấp, âm thanh
 - [x] Cua tay áo, ngã ba chữ Y, chế độ vũ khí, nhạc theo từng thành phố
-- [ ] Bước 5: chơi 2 người online
+- [x] Bước 5: chơi 2 người online, chọn số đối thủ máy
+
+## Chơi 2 người
+Hai máy nói chuyện qua tính năng `room` của trang artifact trên claude.ai (`src/net.ts`): mỗi máy tính xe của mình và gửi trạng thái khoảng 20 lần mỗi giây, chủ phòng tính thêm xe máy. Máy nào im quá 1 giây thì máy kia lái thay, quay lại thì trả xe. Muốn thử trên một máy: `npm run dev`, mở hai tab với `#debug`.
 
 ## Đường đua và vũ khí
 
